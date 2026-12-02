@@ -7,3 +7,9 @@ The local assessment run recorded 18 of 18 Node tests, 4 of 4 Python tests, 6 of
 ## GitHub and CI
 
 This publication copy preserves implementation history with public-safe commit metadata. Repository governance is documented in [Git and releases](docs/git-workflow.md). GitHub Actions defines Node, Python, dependency audit, migration policy and integration jobs.
+
+### First hosted run
+
+GitHub Actions run [46936005846](https://github.com/Naik1437/PropertySphere/actions/runs/46936005846) passed Node and migration policy. Python setup could not install the pinned patch release on the default runner image. Integration stopped when the worker exited during fresh PostgreSQL startup. The dependency audit reported 32 vulnerabilities and failed its high severity threshold.
+
+GitHub protects main with the five required checks, current branch status, conversation resolution and one independent approval. Administrator enforcement is enabled. Issue [#1](https://github.com/Naik1437/PropertySphere/issues/1) tracks the CI fixes and release evidence.
