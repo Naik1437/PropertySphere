@@ -37,7 +37,6 @@
     "@types/react": "19.1.16",
     "@types/react-dom": "19.1.9",
     "autoprefixer": "10.4.21",
-    "newman": "^6.2.3",
     "postcss": "8.5.34",
     "prisma": "6.19.0",
     "supertest": "7.1.4",
@@ -46,7 +45,6 @@
     "vitest": "4.1.12"
   },
   "overrides": {
-    "@faker-js/faker": "10.6.0",
     "@prisma/config": {
       "deepmerge-ts": "8.0.2",
       "effect": "3.22.6"

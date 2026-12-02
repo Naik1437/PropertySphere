@@ -77,7 +77,10 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 180
       - run: docker compose exec -T api npm run seed
       - run: docker compose exec -T api node api/incident.integration.mjs
-      - run: node docs/run-postman-local.cjs
+      - name: Run Newman in an isolated toolchain (not part of audited app dependencies)
+        run: |
+          mkdir -p "$RUNNER_TEMP/newman" && cd "$RUNNER_TEMP/newman" && npm init -y >/dev/null && npm install newman@6.2.3 --no-audit --no-fund
+          cd "$GITHUB_WORKSPACE" && NODE_PATH="$RUNNER_TEMP/newman/node_modules" node docs/run-postman-local.cjs
       - name: Record startup failures
         if: failure()
         run: docker compose logs --no-color --tail 50 ui worker
