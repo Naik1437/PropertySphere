@@ -16,6 +16,9 @@ describe('API boundary',()=>{
  it('requires a bearer token before reading a private document',async()=>{
   await request(app).get('/api/v1/documents/00000000-0000-4000-8000-000000000001').expect(401);
  });
+ it('requires authentication before private lease document upload',async()=>{
+  await request(app).post('/api/v1/leases/00000000-0000-4000-8000-000000000001/documents').send({name:'private.txt',content:'fixture'}).expect(401);
+ });
  it('rejects malformed login input before querying PostgreSQL',async()=>{
   await request(app).post('/api/v1/login').send({email:'invalid'}).expect(400);
  });

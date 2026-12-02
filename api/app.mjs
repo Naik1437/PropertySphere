@@ -10,7 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import {rentDates,transitions,distanceKm} from './domain.mjs';
-import {putPrivateObject,getPrivateObject} from './storage.mjs';
+import {putPrivateObject,getPrivateObject,removePrivateObject} from './storage.mjs';
 
 const db = new PrismaClient();
 const secret = process.env.JWT_SECRET;
@@ -168,7 +168,10 @@ api.get('/leases',async(req,res)=>{
  const user=req.user;
  const scope={owner:{unit:{property:{ownerId:user.sub}}},broker:{unit:{property:{brokerId:user.sub}}},administrator:{},prospective:{tenantId:user.sub},tenant:{tenantId:user.sub}}[user.role];
  if(!scope)throw fail(403,'Leases unavailable');
- send(res,await db.lease.findMany({where:scope,include:{...leaseJoin,invoices:true},take:50,orderBy:{id:'asc'}}));
+ const leases=await db.lease.findMany({where:scope,include:{...leaseJoin,invoices:true},take:50,orderBy:{id:'asc'}});
+ const documents=leases.length?await db.document.findMany({where:{leaseId:{in:leases.map(row=>row.id)}},select:{id:true,leaseId:true,name:true}}):[];
+ const byLease=new Map();for(const document of documents){const rows=byLease.get(document.leaseId)||[];rows.push({id:document.id,name:document.name});byLease.set(document.leaseId,rows);}
+ send(res,leases.map(lease=>({...lease,documents:byLease.get(lease.id)||[]})));
 });
 api.post('/leases/:id/renew',async(req,res)=>{
  const id=uid.parse(req.params.id),dates=z.object({start:z.iso.date(),end:z.iso.date()}).parse(req.body);
@@ -206,6 +209,17 @@ api.get('/leases/:id/documents',async(req,res)=>{
  const lease=await db.lease.findUnique({where:{id},include:leaseJoin});
  if(!lease||!leaseAccess(req.user,lease))throw fail(404,'Lease unavailable');
  send(res,await db.document.findMany({where:{leaseId:id},select:{id:true,name:true}}));
+});
+api.post('/leases/:id/documents',async(req,res)=>{
+ const id=uid.parse(req.params.id),input=z.object({name:z.string().trim().min(1).max(120).regex(/^[\w .()-]+$/),content:z.string().min(1).max(20000)}).strict().parse(req.body);
+ const lease=await db.lease.findUnique({where:{id},include:leaseJoin});
+ if(!lease||!leaseAccess(req.user,lease))throw fail(404,'Lease unavailable');
+ let storageKey;
+ try{
+  storageKey=await putPrivateObject(Buffer.from(input.content,'utf8'));
+  const document=await db.$transaction(async tx=>{const row=await tx.document.create({data:{leaseId:id,name:input.name,storageKey}});await audit(tx,req.user.sub,'document.uploaded',row.id);return row;});
+  send(res,{id:document.id,name:document.name});
+ }catch(error){if(storageKey)await removePrivateObject(storageKey).catch(()=>{});throw error;}
 });
 api.get('/documents/:id',async(req,res)=>{
  const document=await db.document.findUnique({where:{id:uid.parse(req.params.id)}});

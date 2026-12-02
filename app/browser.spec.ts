@@ -52,3 +52,23 @@ test('public listing radius filter returns nearby inventory',async({page})=>{
  await page.getByRole('button',{name:'Search',exact:true}).click();
  await expect(page.getByRole('heading',{name:'The Canopy'})).toBeVisible();
 });
+
+test('tenant uploads and downloads a private lease document',async({page})=>{
+ const filename='browser-e2e-'+Date.now()+'.txt';
+ await page.goto('http://localhost:3000');
+ await page.getByLabel('Email').fill('administrator@propertysphere.test');
+ await page.getByLabel('Password').fill('PropertySphereDemo1!');
+ const loginResponse=page.waitForResponse(response=>response.url().includes('/api/v1/login'));
+ await page.getByRole('button',{name:'Sign in'}).click();
+ expect((await loginResponse).status()).toBe(200);
+ await expect(page.getByRole('heading',{name:'Operations console'})).toBeVisible({timeout:15000});
+ await page.getByRole('navigation').getByRole('button',{name:'leases',exact:true}).click();
+ const lease=page.locator('article').filter({hasText:'ACTIVE'}).first();
+ await lease.getByLabel('Upload a private text document').setInputFiles({name:filename,mimeType:'text/plain',buffer:Buffer.from('Synthetic browser upload')});
+ await lease.getByRole('button',{name:'Upload document'}).click();
+ await expect(page.getByRole('status').filter({hasText:'Saved successfully'})).toBeVisible();
+ const download=lease.getByRole('button',{name:'Download '+filename});
+ await expect(download).toBeVisible();
+ const [file]=await Promise.all([page.waitForEvent('download'),download.click()]);
+ expect(file.suggestedFilename()).toBe(filename);const stream=await file.createReadStream();let content='';for await(const chunk of stream)content+=chunk.toString();expect(content).toBe('Synthetic browser upload');
+});

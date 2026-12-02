@@ -382,6 +382,32 @@
         "url": "{{baseUrl}}/webhooks/payment",
         "header": []
       }
+    },
+    {
+      "name": "POST /leases/{id}/documents",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/leases/{{id}}/documents",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"tenant-evidence.txt\",\n  \"content\": \"Synthetic private upload\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
     }
   ]
 }

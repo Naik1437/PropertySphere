@@ -33,6 +33,8 @@ try{
  // Payment mismatch and idempotent replay.
  const paymentLease=await db.lease.create({data:{unitId:units[2].id,tenantId:tenant.id,start:startDate,end:endDate,monthlyRent:30000,deposit:10000,status:'ACTIVE'}});rows.leases.push(paymentLease);
  const invoice=await db.invoice.create({data:{leaseId:paymentLease.id,due:startDate,amount:30000}});rows.invoices.push(invoice);
+ const upload=await req(accounts.tenant.token,`/leases/${paymentLease.id}/documents`,'POST',{name:'tenant-evidence.txt',content:'Synthetic private upload'});assert.equal(upload.status,200,'tenant document upload persists');const uploaded=(await upload.json()).data;rows.documents.push({id:uploaded.id});
+ const uploadedDownload=await req(accounts.tenant.token,`/documents/${uploaded.id}`);assert.equal(uploadedDownload.status,200);assert.equal(await uploadedDownload.text(),'Synthetic private upload');assert.equal((await req(accounts.facility.token,`/documents/${uploaded.id}`)).status,404,'unrelated facility role cannot retrieve upload');
  const eventId=randomUUID(),secret=process.env.PAYMENT_SIMULATION_SECRET;
  const sig=(amount)=>createHmac('sha256',secret).update(`${eventId}\n${invoice.id}\n${amount}`).digest('hex');
  const wrong=await paymentReq({id:eventId,invoiceId:invoice.id,amount:29000},sig(29000));assert.equal(wrong.status,409);assert.equal((await db.invoice.findUnique({where:{id:invoice.id}})).paid,false);

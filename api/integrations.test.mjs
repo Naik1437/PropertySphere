@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,6 +17,7 @@ describe('local integration boundaries',()=>{
  it('stores private objects under opaque keys and rejects traversal',async()=>{
   const bytes=Buffer.from('synthetic private lease'); const key=await storage.putPrivateObject(bytes);
   expect(key).toMatch(/^[0-9a-f-]{36}\.blob$/); expect(await storage.getPrivateObject(key)).toEqual(bytes);
+  if(process.platform!=='win32'){expect((await stat(storageDir)).mode&0o777).toBe(0o700);expect((await stat(join(storageDir,key))).mode&0o777).toBe(0o600);}
   await expect(storage.getPrivateObject('../private-data')).rejects.toThrow('Invalid private object key');
   await storage.removePrivateObject(key); await expect(storage.getPrivateObject(key)).rejects.toThrow();
  });

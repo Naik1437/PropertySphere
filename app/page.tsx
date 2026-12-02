@@ -5,7 +5,7 @@ import {z} from 'zod';
 
 type Session={token:string;role:string};
 type Listing={id:string;label:string;monthlyRent:number;property:{title:string;area:string;address:string;description:string;latitude:number;longitude:number}};
-type RecordRow={id:string;status:string;title?:string;unit?:Listing;invoices?:{id:string;due:string;amount:number;paid:boolean}[]};
+type RecordRow={id:string;status:string;title?:string;unit?:Listing;invoices?:{id:string;due:string;amount:number;paid:boolean}[];documents?:{id:string;name:string}[]};
 const portals:Record<string,{title:string;tabs:string[]}>={
  owner:{title:'Owner portfolio',tabs:['properties','interactions','applications','leases','analytics']},
  broker:{title:'Broker workspace',tabs:['properties','interactions','applications','leases']},
@@ -30,6 +30,7 @@ function Workspace(){
  const [page,setPage]=useState(1);
  const [selected,setSelected]=useState<Listing|null>(null);
  const [success,setSuccess]=useState('');
+ const [formError,setFormError]=useState('');
  const cache=useQueryClient();
  const listings=useQuery({queryKey:['listings',query,page,distance],queryFn:()=>api<Listing[]>('listings?q='+encodeURIComponent(query)+'&page='+page+(distance?'&lat='+distance.lat+'&lon='+distance.lon+'&radiusKm='+distance.radius:'')),enabled:tab==='listings',retry:false});
  const records=useQuery({queryKey:['records',session?.token,tab],queryFn:()=>api<RecordRow[]>(tab,session?.token),enabled:!!session&&!['listings','properties','analytics','invoices'].includes(tab),retry:false});
@@ -44,8 +45,9 @@ function Workspace(){
  },onSuccess:value=>{setSession(value);setTab(portals[value.role]?.tabs[0]||'listings');}});
  const action=useMutation({mutationFn:({path,body}:{path:string;body:object})=>api<Record<string,unknown>>(path,session?.token,body),onSuccess:value=>{if(typeof value.token==='string'&&typeof value.role==='string')setSession({token:value.token,role:value.role});setSuccess('Saved successfully.');void cache.invalidateQueries();}});
  function submit(event:FormEvent<HTMLFormElement>,path:string,fields:(data:FormData)=>object){
-  event.preventDefault();setSuccess('');action.mutate({path,body:fields(new FormData(event.currentTarget))});
+  event.preventDefault();setSuccess('');setFormError('');action.mutate({path,body:fields(new FormData(event.currentTarget))});
  }
+ async function downloadDocument(id:string,name:string){try{const response=await fetch('/api/v1/documents/'+id,{headers:{Authorization:'Bearer '+session?.token}});if(!response.ok){const result=await response.json();throw new Error(result.error?.message||'Document unavailable');}const link=document.createElement('a'),url=URL.createObjectURL(await response.blob());link.href=url;link.download=name;link.click();URL.revokeObjectURL(url);setSuccess('Downloaded '+name+'.');setFormError('');}catch(error){setFormError(error instanceof Error?error.message:'Document download failed');}}
  return <>
  <header><div className="shell bar"><div className="brand"><span aria-hidden="true">◇</span> PropertySphere</div><nav aria-label="Portal navigation">{(session?portals[session.role]?.tabs:['listings']).map(item=><button key={item} aria-current={tab===item?'page':undefined} onClick={()=>{setTab(item);setSelected(null);setSuccess('');action.reset();}}>{item}</button>)}</nav>{session?<button className="outline" onClick={()=>{void fetch('/api/v1/logout',{method:'POST',headers:{Authorization:'Bearer '+session.token}});setSession(null);setTab('listings');setSelected(null);cache.removeQueries({queryKey:['records']});}}>Sign out</button>:<a href="#signin">Sign in</a>}</div></header>
  <main className="shell">
@@ -66,12 +68,14 @@ function Workspace(){
  {tab==='applications'&&row.status==='SUBMITTED'&&session&&['owner','broker','administrator'].includes(session.role)&&<form onSubmit={event=>submit(event,'applications/'+row.id+'/approve',d=>({start:d.get('start'),end:d.get('end'),deposit:Number(d.get('deposit'))}))}><label>Start <input name="start" type="date" required/></label><label>End <input name="end" type="date" required/></label><label>Deposit <input name="deposit" type="number" min="0" required/></label><button disabled={action.isPending}>Approve</button></form>}
  {tab==='leases'&&row.status==='PENDING_SIGNATURE'&&session&&['prospective','tenant'].includes(session.role)&&<button disabled={action.isPending} onClick={()=>action.mutate({path:'leases/'+row.id+'/simulate-signature',body:{}})}>Simulate signing</button>}
  {row.invoices?.length? <ul>{row.invoices.map(invoice=><li key={invoice.id}>{invoice.due.slice(0,10)} · {currency.format(invoice.amount)} · {invoice.paid?'Paid':'Due'}</li>)}</ul>:null}
+ {row.documents?.map(doc=><button type="button" className="outline" key={doc.id} onClick={()=>void downloadDocument(doc.id,doc.name)}>Download {doc.name}</button>)}
+ {tab==='leases'&&session&&['owner','broker','tenant','administrator'].includes(session.role)&&<form onSubmit={event=>{event.preventDefault();const form=event.currentTarget,file=(form.elements.namedItem('file') as HTMLInputElement).files?.[0];if(!file)return;if(file.size>20000){setFormError('Choose a text document up to 20 KB.');return;}setSuccess('');setFormError('');void file.text().then(content=>action.mutate({path:'leases/'+row.id+'/documents',body:{name:file.name,content}})).catch(error=>setFormError(error instanceof Error?error.message:'Document upload failed'));}}><label>Upload a private text document<input name="file" type="file" accept=".txt,text/plain" required/></label><button disabled={action.isPending}>Upload document</button></form>}
  {tab==='leases'&&row.status==='ACTIVE'&&session&&['prospective','tenant'].includes(session.role)&&<><form onSubmit={event=>submit(event,'maintenance',d=>({leaseId:row.id,title:d.get('title'),description:d.get('description')}))}><label>Issue <input name="title" required maxLength={500}/></label><label>Description <textarea name="description" required maxLength={500}/></label><button disabled={action.isPending}>Request maintenance</button></form><form onSubmit={event=>submit(event,'leases/'+row.id+'/renew',d=>({start:d.get('start'),end:d.get('end')}))}><label>Renew from <input name="start" type="date" required/></label><label>Renew until <input name="end" type="date" required/></label><button disabled={action.isPending}>Request renewal</button></form></>}
  {tab==='maintenance'&&session?.role==='administrator'&&row.status==='OPEN'&&<form onSubmit={event=>submit(event,'maintenance/'+row.id+'/transition',d=>({status:'ASSIGNED',assigneeId:d.get('assigneeId')}))}><label>Facility manager account ID<input name="assigneeId" required/></label><button>Assign work</button></form>}
  {tab==='maintenance'&&session?.role==='facility'&&row.status!=='CLOSED'&&<button disabled={action.isPending} onClick={()=>action.mutate({path:'maintenance/'+row.id+'/transition',body:{status:row.status==='ASSIGNED'?'IN_PROGRESS':row.status==='IN_PROGRESS'?'RESOLVED':'CLOSED'}})}>Advance work status</button>}
  </article>)}</div>}
  </>}
- {action.isError&&<p role="alert">{action.error.message}</p>}{success&&<p role="status">{success}</p>}
+ {action.isError&&<p role="alert">{action.error.message}</p>}{formError&&<p role="alert">{formError}</p>}{success&&<p role="status">{success}</p>}
  {!session&&<form id="signin" className="panel sign" onSubmit={event=>{event.preventDefault();login.mutate(new FormData(event.currentTarget));}}><h2>Sign in</h2><label>Email <input type="email" name="email" required autoComplete="username"/></label><label>Password <input type="password" name="password" required autoComplete="current-password"/></label><button disabled={login.isPending}>{login.isPending?'Signing in…':'Sign in'}</button>{login.isError&&<p role="alert">{login.error.message}</p>}</form>}
  </main><footer className="shell">PropertySphere</footer>
  </>;

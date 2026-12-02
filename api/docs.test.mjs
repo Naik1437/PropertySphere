@@ -15,7 +15,8 @@ describe('API documentation parity',()=>{
  });
  it('documents bearer or cookie authentication on protected operations and response envelopes',()=>{
   for(const [path,methods] of Object.entries(openapi.paths)) for(const [method,operation] of Object.entries(methods)) {
-   expect(operation.responses?.['200']?.content?.['application/json']?.schema).toBeDefined();
+   if(path==='/documents/{id}') expect(openapi.components.schemas[operation.responses?.['200']?.content?.['application/octet-stream']?.schema?.$ref?.split('/').pop()]?.format).toBe('binary');
+   else expect(operation.responses?.['200']?.content?.['application/json']?.schema).toBeDefined();
    if(!['/health','/ready','/login','/refresh','/listings','/webhooks/payment'].includes(path)) expect(operation.security?.length).toBeGreaterThan(0);
   }
  });
