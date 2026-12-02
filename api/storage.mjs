@@ -12,7 +12,7 @@ async function s3Request(method,key='',body=Buffer.alloc(0)){
  const url=new URL(path,cfg.endpoint),host=url.host,date=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''),day=date.slice(0,8),payloadHash=sha256(body);
  const signedHeaders='host;x-amz-content-sha256;x-amz-date';
  const canonicalHeaders=`host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${date}`;
- const canonicalRequest=`${method}\n${url.pathname}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+ const canonicalRequest=`${method}\n${url.pathname}\n\n${canonicalHeaders}\n\n${signedHeaders}\n${payloadHash}`;
  const scope=`${day}/${cfg.region}/s3/aws4_request`,toSign=`AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha256(canonicalRequest)}`;
  const signingKey=hmac(hmac(hmac(hmac(Buffer.from('AWS4'+cfg.secretKey),day),cfg.region),'s3'),'aws4_request');
  const signature=createHmac('sha256',signingKey).update(toSign).digest('hex');
