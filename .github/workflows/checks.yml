@@ -3,6 +3,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   node:
     runs-on: ubuntu-latest
@@ -11,14 +14,74 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22.16.0
-      - run: npm install
+          cache: npm
+      - run: npm ci
       - run: npx prisma generate
+      - name: Check TypeScript and JavaScript syntax
+        run: |
+          npx tsc --noEmit
+          git ls-files -z '*.mjs' '*.cjs' | xargs -0 -r -n 1 node --check
       - run: node --test api/domain.node-test.mjs
       - run: npm test
       - run: npm run build
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
       - run: npm audit --audit-level=high
-      - run: docker compose --env-file .env.example config -q
-      - run: docker compose --env-file .env.example build
+  migration-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Protect existing migrations
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --no-renames --diff-filter=DMRT --name-only "$BASE_SHA...$HEAD_SHA" -- 'prisma/migrations/**/migration.sql')
+          if [ -n "$changed" ]; then
+            echo "Existing SQL migrations must be preserved. Add a new migration."
+            printf '%s\n' "$changed"
+            exit 1
+          fi
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: propertysphere-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - name: Configure disposable sandbox
+        run: |
+          umask 077
+          db_password=$(openssl rand -hex 24)
+          {
+            printf 'POSTGRES_PASSWORD=%s\n' "$db_password"
+            printf 'DATABASE_URL=postgresql://propertysphere:%s@db:5432/propertysphere\n' "$db_password"
+            printf 'ENABLE_SIMULATIONS=true\n'
+            for name in JWT_SECRET PAYMENT_SIMULATION_SECRET ESIGN_SIMULATION_SECRET; do
+              printf '%s=%s\n' "$name" "$(openssl rand -hex 32)"
+            done
+          } > .env
+      - run: docker compose config -q
+      - run: docker compose up --build --wait --wait-timeout 180
+      - run: docker compose exec -T api npm run seed
+      - run: docker compose exec -T api node api/incident.integration.mjs
+      - run: node docs/run-postman-local.cjs
+      - name: Record service state
+        if: always()
+        run: docker compose ps --all
   python:
     runs-on: ubuntu-latest
     defaults:
