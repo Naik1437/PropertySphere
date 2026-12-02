@@ -124,8 +124,8 @@ api.get('/analytics/areas',async(req,res)=>{
  try{const response=await fetch((process.env.ANALYTICS_ORIGIN||'http://analytics:8000')+'/v1/areas',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({areas:[...groups.values()]}),signal:AbortSignal.timeout(4000)});if(!response.ok)throw fail(503,'Analytics service unavailable');send(res,{...(await response.json()),source:'live-local-analytics'});}catch(error){if(error.status)throw error;throw fail(503,'Analytics service unavailable');}
 });
 api.post('/properties',async(req,res)=>{
- requireRole(req,'owner','broker');const input=z.object({title:text,area:text,address:text,description:text,latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),ownerId:uid.optional()}).parse(req.body);
- if(req.user.role==='broker'&&!input.ownerId)throw fail(400,'Broker must identify the property owner');
+ requireRole(req,'owner','broker','administrator');const input=z.object({title:text,area:text,address:text,description:text,latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),ownerId:uid.optional()}).parse(req.body);
+ if(['broker','administrator'].includes(req.user.role)&&!input.ownerId)throw fail(400,'Select the property owner');
  const ownerId=req.user.role==='owner'?req.user.sub:input.ownerId;if(!await db.account.findFirst({where:{id:ownerId,role:'owner'}}))throw fail(400,'Select a valid property owner');
  const {ownerId:ignored,...property}=input;send(res,await db.property.create({data:{...property,ownerId,brokerId:req.user.role==='broker'?req.user.sub:undefined}}));
 });
