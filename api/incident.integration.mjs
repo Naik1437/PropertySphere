@@ -9,14 +9,13 @@ const today=new Date().toISOString().slice(0,10),end=new Date(Date.now()+35*8640
 async function login(role){const r=await fetch(base+'/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:role+'@propertysphere.test',password:'PropertySphereDemo1!'})});assert.equal(r.status,200,'login '+role);return {token:(await r.json()).data.token,cookie:r.headers.getSetCookie?.()[0]?.split(';')[0]||r.headers.get('set-cookie')?.split(';')[0]};}
 const req=async(token,path,method='GET',body)=>{const response=await fetch(base+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
 const paymentReq=async(body,signature)=>{const response=await fetch(base+'/webhooks/payment',{method:'POST',headers:{'content-type':'application/json','X-PropertySphere-Signature':signature},body:JSON.stringify(body)});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
-const accounts={};let property,adminProperty,units=[],originalProspectRole,rows={apps:[],leases:[],invoices:[],documents:[],maintenance:[]};
+const accounts={};let property,adminProperty,units=[],rows={apps:[],leases:[],invoices:[],documents:[],maintenance:[]};
 try{
  for(const role of ['owner','broker','prospective','tenant','facility','administrator'])accounts[role]=await login(role);
  const ownerAccount=await db.account.findUnique({where:{email:'owner@propertysphere.test'}});
  const adminCreate=await req(accounts.administrator.token,'/properties','POST',{title:'Admin Property Fixture',area:'Test Zone',address:'Synthetic address',description:'Temporary admin workflow regression fixture',latitude:12.97,longitude:77.59,ownerId:ownerAccount.id});
  assert.equal(adminCreate.status,200,'administrator can create a property for a selected owner');adminProperty=(await adminCreate.json()).data;
  const owner=await db.account.findUnique({where:{email:'owner@propertysphere.test'}}),tenant=await db.account.findUnique({where:{email:'tenant@propertysphere.test'}}),prospect=await db.account.findUnique({where:{email:'prospective@propertysphere.test'}}),facility=await db.account.findUnique({where:{email:'facility@propertysphere.test'}});
- originalProspectRole=prospect.role;
  property=await db.property.create({data:{ownerId:owner.id,title:'Incident Fixture',area:'Test Area',address:'Local test only',description:'Incident test',latitude:12.9698,longitude:77.7500,units:{create:Array.from({length:5},(_,i)=>({label:'INC-'+i,monthlyRent:30000,listed:true}))},brokerId:null},include:{units:true}});units=property.units;
 
  // Incident 1: concurrent activation is protected by the PostgreSQL exclusion constraint.
@@ -77,6 +76,8 @@ try{
   await db.depositSettlement.deleteMany({where:{leaseId:{in:leaseIds}}});await db.paymentEvent.deleteMany({where:{invoiceId:{in:(await db.invoice.findMany({where:{leaseId:{in:leaseIds}},select:{id:true}})).map(x=>x.id)}}});await db.invoice.deleteMany({where:{leaseId:{in:leaseIds}}});await db.document.deleteMany({where:{leaseId:{in:leaseIds}}});await db.lease.deleteMany({where:{id:{in:leaseIds}}});await db.application.deleteMany({where:{unitId:{in:ids}}});await db.unit.deleteMany({where:{id:{in:ids}}});await db.property.delete({where:{id:property.id}});
  }
  if(adminProperty)await db.property.delete({where:{id:adminProperty.id}});
- if(originalProspectRole)await db.account.update({where:{email:'prospective@propertysphere.test'},data:{role:originalProspectRole}});
+ // Signature activation promotes a prospective account. Restore the demo fixture's canonical role,
+ // rather than a potentially already-mutated value from an earlier interrupted run.
+ await db.account.updateMany({where:{email:'prospective@propertysphere.test'},data:{role:'prospective'}});
  await db.$disconnect();
 }
