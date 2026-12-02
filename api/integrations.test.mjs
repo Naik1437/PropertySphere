@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const storageDir=await mkdtemp(join(tmpdir(),'ps-private-'));
 process.env.PRIVATE_STORAGE_DIR=storageDir;
 const storage=await import('./storage.mjs?integration-test');
-const {mountPayments}=await import('./payments.mjs');
+const {mountPayments,paymentSignature}=await import('./payments.mjs');
 const oldSimulation=process.env.ENABLE_SIMULATIONS, oldSecret=process.env.PAYMENT_SIMULATION_SECRET;
 const secret='local-test-payment-key-12345678901234567890';
 process.env.ENABLE_SIMULATIONS='true'; process.env.PAYMENT_SIMULATION_SECRET=secret;
@@ -23,14 +23,13 @@ describe('local integration boundaries',()=>{
  });
  it('validates webhook HMAC and makes a replay idempotent',async()=>{
   let paid=false,events=new Map(),audits=0;
-  const tx={invoice:{findUnique:async()=>({id:invoiceId,amount:42000}),updateMany:async()=>{if(paid)return {count:0};paid=true;return {count:1};}},paymentEvent:{createMany:async({data})=>{if(events.has(data[0].id))return {count:0};events.set(data[0].id,data[0]);return {count:1};},findUnique:async({where})=>events.get(where.id)},audit:{create:async()=>{audits++;}}};
+  const tx={invoice:{findUnique:async()=>({id:invoiceId,amount:42000}),updateMany:async()=>{if(paid)return {count:0};paid=true;return {count:1};}},paymentEvent:{createMany:async({data})=>{if(events.has(data[0].id))return {count:0};events.set(data[0].id,data[0]);return {count:1};},findUnique:async({where})=>events.get(where.id),update:async({where,data})=>{const event=events.get(where.id);events.set(where.id,{...event,...data});return events.get(where.id);}},audit:{create:async()=>{audits++;}}};
   const db={$transaction:fn=>fn(tx)}; let handler;
   mountPayments({post:(_path,fn)=>{handler=fn;}},db,(status,message)=>Object.assign(new Error(message),{status}));
-  const id=randomUUID(),invoiceId=randomUUID(),amount=42000;
-  const signature=createHmac('sha256',secret).update(`${id}\n${invoiceId}\n${amount}`).digest('hex');
-  const invoke=async(sig)=>{let body;await handler({body:{id,invoiceId,amount},get:()=>sig},{json:value=>(body=value)});return body;};
+  const id=randomUUID(),invoiceId=randomUUID(),payload={id,invoiceId,amount:42000,status:'PAID'},signature=paymentSignature(payload,secret);
+  const invoke=async(sig)=>{let body,status=200;const res={status(value){status=value;return this;},json(value){body=value;return this;}};await handler({body:payload,get:()=>sig},res);return {body,status};};
   await expect(invoke('00'.repeat(32))).rejects.toMatchObject({status:401});
-  expect(await invoke(signature)).toEqual({data:{accepted:true}}); expect(await invoke(signature)).toEqual({data:{accepted:true}});
+  expect(await invoke(signature)).toEqual({body:{data:{accepted:true,status:'SETTLED'}},status:200}); expect(await invoke(signature)).toEqual({body:{data:{accepted:true,duplicate:true,status:'SETTLED'}},status:200});
   expect(events.size).toBe(1); expect(paid).toBe(true); expect(audits).toBe(1);
  });
 });

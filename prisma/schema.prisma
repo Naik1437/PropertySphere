@@ -122,12 +122,26 @@ model Document {
  name String
  content Bytes?
  storageKey String? @unique
+ contentHash String?
  @@index([leaseId])
 }
 model PaymentEvent {
  id String @id
  invoiceId String
  amount Int
+ status String @default("SETTLED")
+ createdAt DateTime @default(now())
+ reconciledAt DateTime?
+ @@index([invoiceId,status])
+}
+model SignatureEvent {
+ eventId String @id
+ leaseId String
+ documentHash String
+ signedAt DateTime
+ expiresAt DateTime
+ createdAt DateTime @default(now())
+ @@index([leaseId])
 }
 model Audit {
  id String @id @default(uuid())

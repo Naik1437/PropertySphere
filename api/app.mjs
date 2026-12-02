@@ -1,5 +1,6 @@
 import express from 'express';
-import {mountPayments} from './payments.mjs';
+import {mountPayments,paymentSignature,paymentPayload,recordPaymentCallback,reconcilePaymentEvents} from './payments.mjs';
+import {mountSignatures,createSandboxSignature,acceptSignatureCallback} from './signatures.mjs';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
@@ -82,7 +83,10 @@ api.get('/listings',async(req,res)=>{
  send(res,candidates.slice(radiusKm?(page-1)*12:0,radiusKm?page*12:candidates.length).map(({property,...unit})=>({...unit,property:{title:property.title,area:property.area,address:property.address,description:property.description,latitude:property.latitude,longitude:property.longitude}})));
 });
 mountPayments(api,db,fail);
+mountSignatures(api,db,fail);
 api.use(auth);
+api.get('/payments/reconciliation',async(req,res)=>{requireRole(req,'administrator');const events=await db.paymentEvent.findMany({orderBy:{createdAt:'desc'},take:500});const counts=events.reduce((out,event)=>(out[event.status]=(out[event.status]||0)+1,out),{});send(res,{counts,unreconciled:events.filter(event=>!event.reconciledAt).length,events});});
+api.post('/payments/reconcile',async(req,res)=>{requireRole(req,'administrator');send(res,await reconcilePaymentEvents(db));});
 api.post('/interactions',async(req,res)=>{
  requireRole(req,'prospective','tenant');
  const input=z.object({unitId:uid,kind:z.enum(['INQUIRY','VISIT']),message:text,scheduled:z.iso.datetime().optional()}).parse(req.body);
@@ -182,29 +186,19 @@ api.post('/leases/:id/renew',async(req,res)=>{
 api.post('/leases/:id/simulate-signature',async(req,res)=>{
  if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');
  const id=uid.parse(req.params.id);
- let stagedObject;
- try{send(res,await db.$transaction(async tx=>{
-  const lease=await tx.lease.findUnique({where:{id}});
-  if(!lease||lease.tenantId!==req.user.sub)throw fail(404,'Lease unavailable');
-  const change=await tx.lease.updateMany({where:{id,status:'PENDING_SIGNATURE'},data:{status:'ACTIVE'}});
-  if(!change.count)throw fail(409,'Lease already completed');
-  await tx.invoice.createMany({data:rentDates(lease.start,lease.end).map(due=>({leaseId:id,due,amount:lease.monthlyRent}))});
-  const content=Buffer.from('Simulated contract for lease '+id),storageKey=await putPrivateObject(content);stagedObject=storageKey;
-  await tx.document.create({data:{leaseId:id,name:'sandbox-contract.txt',storageKey}});
-  if(lease.applicationId)await tx.application.update({where:{id:lease.applicationId},data:{status:'APPROVED'}});
-  const account=await tx.account.findUnique({where:{id:req.user.sub}});
-  const role=account.role==='prospective'?'tenant':account.role;
-  if(role!==account.role)await tx.account.update({where:{id:account.id},data:{role}});
-  await audit(tx,req.user.sub,'lease.sandbox-activated',id);
-  return {id,status:'ACTIVE',role,token:jwt.sign({role},secret,{subject:req.user.sub,expiresIn:'15m'})};
- }));}catch(error){if(stagedObject)await removePrivateObject(stagedObject).catch(()=>{});if(error.name==='PrismaClientUnknownRequestError')throw fail(409,'Lease activation conflicted with a concurrent workflow');throw error;}
+ const lease=await db.lease.findFirst({where:{id,tenantId:req.user.sub},include:{application:true}});
+ if(!lease)throw fail(404,'Lease unavailable');
+ if(!lease.applicationId||lease.application?.status!=='LEASE_PENDING')throw fail(409,'Approved application required before signing');
+ const envelope=await createSandboxSignature(lease,process.env.ESIGN_SIMULATION_SECRET);
+ const result=await acceptSignatureCallback(db,envelope.payload,envelope.signature,process.env.ESIGN_SIMULATION_SECRET,fail);
+ send(res,{...result,token:jwt.sign({role:result.role},secret,{subject:req.user.sub,expiresIn:'15m'})});
 });
 api.post('/leases/:id/deposit/settle',auth,async(req,res)=>{
  requireRole(req,'owner','administrator');const id=uid.parse(req.params.id),input=z.object({amount:z.number().int().min(0),note:text}).parse(req.body);
  send(res,await db.$transaction(async tx=>{const lease=await tx.lease.findUnique({where:{id},include:leaseJoin});if(!lease||!manage(req.user,lease.unit.property))throw fail(404,'Lease unavailable');const current=await tx.depositSettlement.aggregate({where:{leaseId:id},_sum:{amount:true}});const settled=current._sum.amount||0;if(settled+input.amount>lease.deposit)throw fail(400,'Settlement exceeds deposit balance');const row=await tx.depositSettlement.create({data:{leaseId:id,amount:input.amount,note:input.note,actorId:req.user.sub}});await audit(tx,req.user.sub,'deposit.settled',id);return {settled:settled+row.amount,balance:lease.deposit-settled-row.amount};}));
 });
 api.get('/invoices',async(req,res)=>{const scope=req.user.role==='administrator'?{}:req.user.role==='tenant'?{lease:{tenantId:req.user.sub}}:{lease:{unit:{property:{ownerId:req.user.sub}}}};send(res,await db.invoice.findMany({where:scope,take:100,orderBy:{due:'asc'}}));});
-api.post('/invoices/:id/simulate-pay',async(req,res)=>{if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');requireRole(req,'tenant');const id=uid.parse(req.params.id);send(res,await db.$transaction(async tx=>{const invoice=await tx.invoice.findUnique({where:{id},include:{lease:true}});if(!invoice||invoice.lease.tenantId!==req.user.sub)throw fail(404,'Invoice unavailable');if(invoice.paid)return {id,paid:true,duplicate:true};const eventId=randomUUID();await tx.paymentEvent.create({data:{id:eventId,invoiceId:id,amount:invoice.amount}});const changed=await tx.invoice.updateMany({where:{id,paid:false},data:{paid:true}});if(changed.count)await audit(tx,req.user.sub,'invoice.sandbox-paid',id);return {id,paid:true};}));});
+api.post('/invoices/:id/simulate-pay',async(req,res)=>{if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');requireRole(req,'tenant');const id=uid.parse(req.params.id),invoice=await db.invoice.findUnique({where:{id},include:{lease:true}});if(!invoice||invoice.lease.tenantId!==req.user.sub)throw fail(404,'Invoice unavailable');if(invoice.paid)return send(res,{id,paid:true,duplicate:true});const payload=paymentPayload.parse({id:randomUUID(),invoiceId:id,amount:invoice.amount,status:'PAID'}),signature=paymentSignature(payload,process.env.PAYMENT_SIMULATION_SECRET),result=await recordPaymentCallback(db,payload,signature,process.env.PAYMENT_SIMULATION_SECRET,fail);if(result.status!==200)throw fail(result.status,result.data.error);send(res,{id,paid:true,status:result.data.status});});
 api.get('/leases/:id/documents',async(req,res)=>{
  const id=uid.parse(req.params.id);
  const lease=await db.lease.findUnique({where:{id},include:leaseJoin});
@@ -227,6 +221,7 @@ api.get('/documents/:id',async(req,res)=>{
  const lease=document&&await db.lease.findUnique({where:{id:document.leaseId},include:leaseJoin});
  if(!lease||!leaseAccess(req.user,lease))throw fail(404,'Document unavailable');
  const bytes=document.storageKey?await getPrivateObject(document.storageKey):Buffer.from(document.content||'');
+ if(document.contentHash&&createHash('sha256').update(bytes).digest('hex')!==document.contentHash)throw fail(409,'Document integrity check failed');
  res.set('Cache-Control','private, no-store').attachment(document.name).send(bytes);
 });
 api.post('/maintenance',async(req,res)=>{

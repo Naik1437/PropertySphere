@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {PrismaClient} from '@prisma/client';
 import {Queue} from 'bullmq';
 import {readdir} from 'node:fs/promises';
@@ -7,11 +7,16 @@ import {readdir} from 'node:fs/promises';
 const db=new PrismaClient(),base='http://127.0.0.1:4000/api/v1';
 const storageModule=import.meta.url.endsWith('/api/incident.integration.mjs')?'./storage.mjs':'./api/storage.mjs';
 const {putPrivateObject,getPrivateObject,removePrivateObject}=await import(storageModule);
+const paymentModule=import.meta.url.endsWith('/api/incident.integration.mjs')?'./payments.mjs':'./api/payments.mjs';
+const {paymentSignature}=await import(paymentModule);
+const signatureModule=import.meta.url.endsWith('/api/incident.integration.mjs')?'./signatures.mjs':'./api/signatures.mjs';
+const {createSandboxSignature,signSignatureCallback}=await import(signatureModule);
 const requestIds=[];
 const today=new Date().toISOString().slice(0,10),end=new Date(Date.now()+35*86400000).toISOString().slice(0,10),startDate=new Date(today+'T00:00:00.000Z'),endDate=new Date(end+'T00:00:00.000Z');
 async function login(role){const r=await fetch(base+'/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:role+'@propertysphere.test',password:'PropertySphereDemo1!'})});assert.equal(r.status,200,'login '+role);return {token:(await r.json()).data.token,cookie:r.headers.getSetCookie?.()[0]?.split(';')[0]||r.headers.get('set-cookie')?.split(';')[0]};}
 const req=async(token,path,method='GET',body)=>{const response=await fetch(base+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
 const paymentReq=async(body,signature)=>{const response=await fetch(base+'/webhooks/payment',{method:'POST',headers:{'content-type':'application/json','X-PropertySphere-Signature':signature},body:JSON.stringify(body)});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
+const signatureReq=async(payload,signature)=>{const response=await fetch(base+'/webhooks/esign-sandbox/callback',{method:'POST',headers:{'content-type':'application/json','X-PropertySphere-Esign-Signature':signature},body:JSON.stringify(payload)});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
 const accounts={};let property,adminProperty,notificationQueue,units=[],rows={apps:[],leases:[],invoices:[],documents:[],maintenance:[]};
 try{
  for(const role of ['owner','broker','prospective','tenant','facility','administrator'])accounts[role]=await login(role);
@@ -32,10 +37,17 @@ try{
  assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'SUBMITTED');
  const approved=await req(accounts.owner.token,`/applications/${application.id}/approve`,'POST',{start:today,end,deposit:50000});assert.equal(approved.status,200);const approvedLease=(await approved.json()).data;rows.leases.push(approvedLease);
  assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'LEASE_PENDING');
- const signed=await req(accounts.prospective.token,`/leases/${approvedLease.id}/simulate-signature`,'POST',{});assert.equal(signed.status,200);const signature=(await signed.json()).data;
+ assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'PENDING_SIGNATURE');
+ const esignSecret=process.env.ESIGN_SIMULATION_SECRET,expired=await createSandboxSignature(approvedLease,esignSecret,{signedAt:new Date(Date.now()-300000).toISOString(),expiresAt:new Date(Date.now()-60000).toISOString()});assert.equal((await signatureReq(expired.payload,expired.signature)).status,410);assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'PENDING_SIGNATURE');
+ const invalidSign=await createSandboxSignature(approvedLease,esignSecret);assert.equal((await signatureReq(invalidSign.payload,'0'.repeat(64))).status,401);assert.equal(await db.signatureEvent.count({where:{leaseId:approvedLease.id}}),0);
+ const corrupt={...invalidSign.payload,documentHash:'0'.repeat(64)};assert.equal((await signatureReq(corrupt,signSignatureCallback(corrupt,esignSecret))).status,409);assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'PENDING_SIGNATURE');
+ const unapprovedApp=await db.application.create({data:{unitId:units[3].id,applicantId:prospect.id,status:'SUBMITTED'}});rows.apps.push(unapprovedApp);const unapprovedLease=await db.lease.create({data:{unitId:units[3].id,applicationId:unapprovedApp.id,tenantId:prospect.id,start:startDate,end:endDate,monthlyRent:30000,deposit:20000}});rows.leases.push(unapprovedLease);const early=await createSandboxSignature(unapprovedLease,esignSecret);assert.equal((await signatureReq(early.payload,early.signature)).status,409);assert.equal((await db.lease.findUnique({where:{id:unapprovedLease.id}})).status,'PENDING_SIGNATURE');assert.equal((await db.application.findUnique({where:{id:unapprovedApp.id}})).status,'SUBMITTED');
+ const accepted=await createSandboxSignature(approvedLease,esignSecret),acceptedRes=await signatureReq(accepted.payload,accepted.signature);assert.equal(acceptedRes.status,200);assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'ACTIVE');const replay=await signatureReq(accepted.payload,accepted.signature);assert.equal(replay.status,200);assert.equal((await replay.json()).data.duplicate,true);
+ assert.equal(await db.signatureEvent.count({where:{eventId:accepted.payload.eventId}}),1);assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'APPROVED');const contract=await db.document.findFirst({where:{leaseId:approvedLease.id,name:'sandbox-contract.txt'}});assert.equal(contract.contentHash,accepted.payload.documentHash);assert.equal(createHash('sha256').update(await getPrivateObject(contract.storageKey)).digest('hex'),contract.contentHash);
+ const signature={token:(await login('tenant')).token};
  assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'ACTIVE');assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'APPROVED');
  const generatedInvoices=await db.invoice.findMany({where:{leaseId:approvedLease.id},orderBy:{due:'asc'}});assert.equal(generatedInvoices.length,2);rows.invoices.push(...generatedInvoices);
- const browserPayment=await req(signature.token,`/invoices/${generatedInvoices[0].id}/simulate-pay`,'POST',{});assert.equal(browserPayment.status,200);assert.equal((await db.invoice.findUnique({where:{id:generatedInvoices[0].id}})).paid,true);
+ const browserPaymentPayload={id:randomUUID(),invoiceId:generatedInvoices[0].id,amount:generatedInvoices[0].amount,status:'PAID'},browserPayment=await paymentReq(browserPaymentPayload,paymentSignature(browserPaymentPayload,process.env.PAYMENT_SIMULATION_SECRET));assert.equal(browserPayment.status,200);assert.equal((await db.invoice.findUnique({where:{id:generatedInvoices[0].id}})).paid,true);
  notificationQueue=new Queue('propertysphere',{connection:{host:'redis'}});await notificationQueue.add('invoice-reminder',{invoiceId:generatedInvoices[1].id},{jobId:'incident-notification-'+randomUUID()});
  let notification;for(let attempt=0;attempt<40&&!notification;attempt++){await new Promise(resolve=>setTimeout(resolve,250));notification=await db.audit.findFirst({where:{actorId:prospect.id,action:'notification.local-smtp.delivered',targetId:generatedInvoices[1].id}});}
  assert.ok(notification,'worker persisted successful local SMTP delivery');const inbox=await req(signature.token,'/notifications');assert.equal(inbox.status,200);assert.ok((await inbox.json()).data.some(item=>item.targetId===generatedInvoices[1].id&&item.status==='DELIVERED_LOCAL_SMTP'));
@@ -58,11 +70,12 @@ try{
  const invoice=await db.invoice.create({data:{leaseId:paymentLease.id,due:startDate,amount:30000}});rows.invoices.push(invoice);
  const upload=await req(accounts.tenant.token,`/leases/${paymentLease.id}/documents`,'POST',{name:'tenant-evidence.txt',content:'Synthetic private upload'});assert.equal(upload.status,200,'tenant document upload persists');const uploaded=(await upload.json()).data;rows.documents.push({id:uploaded.id});
  const uploadedDownload=await req(accounts.tenant.token,`/documents/${uploaded.id}`);assert.equal(uploadedDownload.status,200);assert.equal(await uploadedDownload.text(),'Synthetic private upload');assert.equal((await req(accounts.facility.token,`/documents/${uploaded.id}`)).status,404,'unrelated facility role cannot retrieve upload');
- const eventId=randomUUID(),secret=process.env.PAYMENT_SIMULATION_SECRET;
- const sig=(amount)=>createHmac('sha256',secret).update(`${eventId}\n${invoice.id}\n${amount}`).digest('hex');
- const wrong=await paymentReq({id:eventId,invoiceId:invoice.id,amount:29000},sig(29000));assert.equal(wrong.status,409);assert.equal((await db.invoice.findUnique({where:{id:invoice.id}})).paid,false);
- const good=()=>paymentReq({id:eventId,invoiceId:invoice.id,amount:30000},sig(30000));
- assert.equal((await good()).status,200);assert.equal((await good()).status,200);assert.equal(await db.paymentEvent.count({where:{id:eventId}}),1);
+ const paySecret=process.env.PAYMENT_SIMULATION_SECRET,eventId=randomUUID(),payment=(id,amount,status='PAID')=>({id,invoiceId:invoice.id,amount,status}),paySig=body=>paymentSignature(body,paySecret),wrongPayload=payment(eventId,29000),wrong=await paymentReq(wrongPayload,paySig(wrongPayload));assert.equal(wrong.status,409);assert.equal((await db.invoice.findUnique({where:{id:invoice.id}})).paid,false);assert.equal((await db.paymentEvent.findUnique({where:{id:eventId}})).status,'REJECTED');
+ const invalidPayment=payment(randomUUID(),30000);assert.equal((await paymentReq(invalidPayment,'0'.repeat(64))).status,401);assert.equal(await db.paymentEvent.count({where:{id:invalidPayment.id}}),0);
+ const failedPayload=payment(randomUUID(),30000,'FAILED');assert.equal((await paymentReq(failedPayload,paySig(failedPayload))).status,200);assert.equal((await db.paymentEvent.findUnique({where:{id:failedPayload.id}})).status,'FAILED');assert.equal((await db.invoice.findUnique({where:{id:invoice.id}})).paid,false);
+ const goodPayload=payment(randomUUID(),30000),good=()=>paymentReq(goodPayload,paySig(goodPayload));assert.equal((await good()).status,200);const goodReplay=await good();assert.equal(goodReplay.status,200);assert.equal((await goodReplay.json()).data.duplicate,true);assert.equal((await db.invoice.findUnique({where:{id:invoice.id}})).paid,true);
+ const recon=await req(accounts.administrator.token,'/payments/reconcile','POST',{});assert.equal(recon.status,200);const reconResult=(await recon.json()).data;assert.ok(reconResult.settled>=1);assert.ok(reconResult.failed>=2);for(const id of [eventId,failedPayload.id,goodPayload.id])assert.ok((await db.paymentEvent.findUnique({where:{id}})).reconciledAt);
+ assert.equal((await req(accounts.facility.token,'/payments/reconcile','POST',{})).status,403);
 
  // Incident 4: private document is available to its tenant and denied to unrelated facility staff.
  const doc=await db.document.create({data:{leaseId:paymentLease.id,name:'incident.txt',content:Buffer.from('private-fixture')}});rows.documents.push(doc);
@@ -98,7 +111,7 @@ try{
  if(property){
   const ids=units.map(u=>u.id);await db.interaction.deleteMany({where:{unitId:{in:ids}}});await db.maintenance.deleteMany({where:{leaseId:{in:(await db.lease.findMany({where:{unitId:{in:ids}},select:{id:true}})).map(x=>x.id)}}});
   const leases=await db.lease.findMany({where:{unitId:{in:ids},},select:{id:true}}),leaseIds=leases.map(x=>x.id);
-  await db.depositSettlement.deleteMany({where:{leaseId:{in:leaseIds}}});await db.paymentEvent.deleteMany({where:{invoiceId:{in:(await db.invoice.findMany({where:{leaseId:{in:leaseIds}},select:{id:true}})).map(x=>x.id)}}});await db.invoice.deleteMany({where:{leaseId:{in:leaseIds}}});await db.document.deleteMany({where:{leaseId:{in:leaseIds}}});await db.lease.deleteMany({where:{id:{in:leaseIds}}});await db.application.deleteMany({where:{unitId:{in:ids}}});await db.unit.deleteMany({where:{id:{in:ids}}});await db.property.delete({where:{id:property.id}});
+  await db.signatureEvent.deleteMany({where:{leaseId:{in:leaseIds}}});await db.depositSettlement.deleteMany({where:{leaseId:{in:leaseIds}}});await db.paymentEvent.deleteMany({where:{invoiceId:{in:(await db.invoice.findMany({where:{leaseId:{in:leaseIds}},select:{id:true}})).map(x=>x.id)}}});await db.invoice.deleteMany({where:{leaseId:{in:leaseIds}}});await db.document.deleteMany({where:{leaseId:{in:leaseIds}}});await db.lease.deleteMany({where:{id:{in:leaseIds}}});await db.application.deleteMany({where:{unitId:{in:ids}}});await db.unit.deleteMany({where:{id:{in:ids}}});await db.property.delete({where:{id:property.id}});
  }
  if(adminProperty){await db.unit.deleteMany({where:{propertyId:adminProperty.id}});await db.property.delete({where:{id:adminProperty.id}});}
  // Signature activation promotes a prospective account. Restore the demo fixture's canonical role,
