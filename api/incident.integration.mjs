@@ -44,7 +44,9 @@ try{
  const unapprovedApp=await db.application.create({data:{unitId:units[3].id,applicantId:prospect.id,status:'SUBMITTED'}});rows.apps.push(unapprovedApp);const unapprovedLease=await db.lease.create({data:{unitId:units[3].id,applicationId:unapprovedApp.id,tenantId:prospect.id,start:startDate,end:endDate,monthlyRent:30000,deposit:20000}});rows.leases.push(unapprovedLease);const early=await createSandboxSignature(unapprovedLease,esignSecret);assert.equal((await signatureReq(early.payload,early.signature)).status,409);assert.equal((await db.lease.findUnique({where:{id:unapprovedLease.id}})).status,'PENDING_SIGNATURE');assert.equal((await db.application.findUnique({where:{id:unapprovedApp.id}})).status,'SUBMITTED');
  const accepted=await createSandboxSignature(approvedLease,esignSecret),acceptedRes=await signatureReq(accepted.payload,accepted.signature);assert.equal(acceptedRes.status,200);assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'ACTIVE');const replay=await signatureReq(accepted.payload,accepted.signature);assert.equal(replay.status,200);assert.equal((await replay.json()).data.duplicate,true);
  assert.equal(await db.signatureEvent.count({where:{eventId:accepted.payload.eventId}}),1);assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'APPROVED');const contract=await db.document.findFirst({where:{leaseId:approvedLease.id,name:'sandbox-contract.txt'}});assert.equal(contract.contentHash,accepted.payload.documentHash);assert.equal(createHash('sha256').update(await getPrivateObject(contract.storageKey)).digest('hex'),contract.contentHash);
- const signature={token:(await login('tenant')).token};
+  // The approved lease and its reminder belong to the prospective account promoted by signing.
+  // Use the refreshed tenant token returned by the callback when checking that account's inbox.
+  const signature={token:(await login('prospective')).token};
  assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'ACTIVE');assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'APPROVED');
  const generatedInvoices=await db.invoice.findMany({where:{leaseId:approvedLease.id},orderBy:{due:'asc'}});assert.equal(generatedInvoices.length,2);rows.invoices.push(...generatedInvoices);
  const browserPaymentPayload={id:randomUUID(),invoiceId:generatedInvoices[0].id,amount:generatedInvoices[0].amount,status:'PAID'},browserPayment=await paymentReq(browserPaymentPayload,paymentSignature(browserPaymentPayload,process.env.PAYMENT_SIMULATION_SECRET));assert.equal(browserPayment.status,200);assert.equal((await db.invoice.findUnique({where:{id:generatedInvoices[0].id}})).paid,true);
@@ -52,6 +54,23 @@ try{
  let notification;for(let attempt=0;attempt<40&&!notification;attempt++){await new Promise(resolve=>setTimeout(resolve,250));notification=await db.audit.findFirst({where:{actorId:prospect.id,action:'notification.local-smtp.delivered',targetId:generatedInvoices[1].id}});}
  assert.ok(notification,'worker persisted successful local SMTP delivery');const inbox=await req(signature.token,'/notifications');assert.equal(inbox.status,200);assert.ok((await inbox.json()).data.some(item=>item.targetId===generatedInvoices[1].id&&item.status==='DELIVERED_LOCAL_SMTP'));
  const mailbox=await fetch('http://mailpit:8025/api/v1/messages');assert.equal(mailbox.status,200);const messages=(await mailbox.json()).messages||[];assert.ok(messages.some(message=>JSON.stringify(message).includes(prospect.email)),'Mailpit contains a delivered notification for the tenant');
+
+ // A paid invoice fails the worker's pre-delivery check five times without sending mail.
+ const failedJobId='incident-retry-'+randomUUID();
+ await notificationQueue.add('unsupported-test-job',{}, {jobId:failedJobId,attempts:5,backoff:{type:'fixed',delay:100},removeOnFail:false});
+ let failedJob;for(let attempt=0;attempt<80;attempt++){await new Promise(resolve=>setTimeout(resolve,100));failedJob=await notificationQueue.getJob(failedJobId);if(await failedJob?.isFailed())break;}
+ assert.ok(await failedJob?.isFailed(),'paid invoice reminder exhausts retries');assert.equal(await failedJob.attemptsMade,5);assert.equal(await db.jobReceipt.count({where:{jobId:failedJobId}}),0);
+ // A completed job with the same receipt is harmless when delivered again under another queue ID.
+ const duplicateJobId='incident-idempotency-'+randomUUID();
+ await notificationQueue.add('invoice-reminder',{invoiceId:generatedInvoices[1].id},{jobId:duplicateJobId});
+ let duplicateJob;for(let attempt=0;attempt<80;attempt++){await new Promise(resolve=>setTimeout(resolve,100));duplicateJob=await notificationQueue.getJob(duplicateJobId);if(await duplicateJob?.isCompleted())break;}
+ assert.ok(await duplicateJob?.isCompleted(),'first idempotency job completes');
+ const auditsBeforeDuplicate=await db.audit.count({where:{actorId:prospect.id,action:'notification.local-smtp.delivered',targetId:generatedInvoices[1].id}});
+ await duplicateJob.remove();
+ await notificationQueue.add('invoice-reminder',{invoiceId:generatedInvoices[1].id},{jobId:duplicateJobId});
+ let replayJob;for(let attempt=0;attempt<80;attempt++){await new Promise(resolve=>setTimeout(resolve,100));replayJob=await notificationQueue.getJob(duplicateJobId);if(await replayJob?.isCompleted())break;}
+ assert.ok(await replayJob?.isCompleted(),'duplicate receipt job completes harmlessly');
+ assert.equal(await db.audit.count({where:{actorId:prospect.id,action:'notification.local-smtp.delivered',targetId:generatedInvoices[1].id}}),auditsBeforeDuplicate,'receipt suppresses duplicate inbox audit');
 
  // Incident 1: concurrent activation is protected by the PostgreSQL exclusion constraint.
  const overlapApps=await Promise.all([tenant,prospect].map(a=>db.application.create({data:{unitId:units[0].id,applicantId:a.id,status:'LEASE_PENDING'}})));rows.apps.push(...overlapApps);

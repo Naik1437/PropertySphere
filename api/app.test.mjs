@@ -22,6 +22,16 @@ describe('API boundary',()=>{
  it('requires authentication for notification history',async()=>{
   await request(app).get('/api/v1/notifications').expect(401);
  });
+ it('keeps the e-signature simulator disabled unless explicitly enabled',async()=>{
+  const prior=process.env.ENABLE_SIMULATIONS;delete process.env.ENABLE_SIMULATIONS;
+  try{await request(app).post('/api/v1/webhooks/esign-sandbox/callback').send({}).expect(404);}
+  finally{if(prior!==undefined)process.env.ENABLE_SIMULATIONS=prior;}
+ });
+ it('keeps the payment simulator disabled unless explicitly enabled',async()=>{
+  const prior=process.env.ENABLE_SIMULATIONS;delete process.env.ENABLE_SIMULATIONS;
+  try{await request(app).post('/api/v1/webhooks/payment').send({}).expect(404);}
+  finally{if(prior!==undefined)process.env.ENABLE_SIMULATIONS=prior;}
+ });
  it('rejects malformed login input before querying PostgreSQL',async()=>{
   await request(app).post('/api/v1/login').send({email:'invalid'}).expect(400);
  });

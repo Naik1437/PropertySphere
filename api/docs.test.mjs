@@ -17,7 +17,20 @@ describe('API documentation parity',()=>{
   for(const [path,methods] of Object.entries(openapi.paths)) for(const [method,operation] of Object.entries(methods)) {
    if(path==='/documents/{id}') expect(openapi.components.schemas[operation.responses?.['200']?.content?.['application/octet-stream']?.schema?.$ref?.split('/').pop()]?.format).toBe('binary');
    else expect(operation.responses?.['200']?.content?.['application/json']?.schema).toBeDefined();
-   if(!['/health','/ready','/login','/refresh','/listings','/webhooks/payment'].includes(path)) expect(operation.security?.length).toBeGreaterThan(0);
+   if(!['/health','/ready','/login','/refresh','/listings','/webhooks/payment','/webhooks/esign-sandbox/callback'].includes(path)) expect(operation.security?.length).toBeGreaterThan(0);
   }
+ });
+ it('documents signed payment and e-sign callbacks, reconciliation and simulator gating',()=>{
+  const payment=openapi.paths['/webhooks/payment'].post;
+  expect(payment.parameters.find(p=>p.name==='X-PropertySphere-Signature').required).toBe(true);
+  expect(payment.requestBody.content['application/json'].schema.properties.status.enum).toEqual(['PAID','FAILED']);
+  expect(payment.responses['409']).toBeDefined();
+  const signature=openapi.paths['/webhooks/esign-sandbox/callback'].post;
+  expect(signature.parameters.find(p=>p.name==='X-PropertySphere-Esign-Signature').required).toBe(true);
+  expect(signature.requestBody.content['application/json'].schema.required).toEqual(['eventId','leaseId','status','documentHash','signedAt','expiresAt']);
+  expect(signature.responses['410']).toBeDefined();expect(signature.responses['409']).toBeDefined();
+  expect(openapi.paths['/payments/reconcile'].post.security).toBeDefined();
+  expect(postman.item.some(item=>item.name==='POST /webhooks/esign-sandbox/callback')).toBe(true);
+  expect(postman.item.some(item=>item.name==='POST /payments/reconcile')).toBe(true);
  });
 });

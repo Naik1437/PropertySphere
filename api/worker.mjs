@@ -15,7 +15,9 @@ const worker=new Worker('propertysphere',async job=>{
   if(!invoice||invoice.paid)return {skipped:true};
   const account=await db.account.findUnique({where:{id:invoice.lease.tenantId},select:{email:true}});
   const delivery=await sendLocalMail({to:account.email,subject:'PropertySphere rent reminder',text:`Your rent invoice for ${invoice.due.toISOString().slice(0,10)} is due. Amount: INR ${invoice.amount}.`});
-  await db.$transaction(async tx=>{await tx.jobReceipt.create({data:{jobId}});await tx.audit.create({data:{actorId:invoice.lease.tenantId,action:delivery.delivery==='local-smtp'?'notification.local-smtp.delivered':'notification.local-simulated.delivered',targetId:invoice.id}});});
+  // Commit the idempotency receipt and inbox event together only after SMTP accepts the message.
+  // If SMTP or persistence fails, BullMQ retries and the inbox never shows a false delivery.
+  await db.$transaction(async tx=>{await tx.audit.create({data:{actorId:invoice.lease.tenantId,action:delivery.delivery==='local-smtp'?'notification.local-smtp.delivered':'notification.local-simulated.delivered',targetId:invoice.id}});await tx.jobReceipt.create({data:{jobId}});});
   return {invoiceId:invoice.id,delivery:delivery.delivery};
  }
  throw new Error('Unsupported job');

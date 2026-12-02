@@ -15,6 +15,14 @@
     {
       "key": "id",
       "value": ""
+    },
+    {
+      "key": "paymentSignature",
+      "value": ""
+    },
+    {
+      "key": "esignSignature",
+      "value": ""
     }
   ],
   "item": [
@@ -420,6 +428,71 @@
             "value": "Bearer {{token}}"
           }
         ]
+      }
+    },
+    {
+      "name": "POST /webhooks/esign-sandbox/callback",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/webhooks/esign-sandbox/callback",
+        "header": [
+          {
+            "key": "X-PropertySphere-Esign-Signature",
+            "value": "{{esignSignature}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET /payments/reconciliation",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/payments/reconciliation",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /payments/reconcile",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments/reconcile",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     }
   ]

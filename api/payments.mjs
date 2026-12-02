@@ -11,7 +11,7 @@ export async function recordPaymentCallback(db,payload,signature,secret,fail){
   const claimed=await tx.paymentEvent.createMany({data:[{id:payload.id,invoiceId:payload.invoiceId,amount:payload.amount,status:'PENDING'}],skipDuplicates:true});
   if(!claimed.count){
    const prior=await tx.paymentEvent.findUnique({where:{id:payload.id}});
-   if(!prior||prior.invoiceId!==payload.invoiceId||prior.amount!==payload.amount)return {status:409,data:{accepted:false,error:'Payment event reference already used'}};
+   if(!prior||prior.invoiceId!==payload.invoiceId||prior.amount!==payload.amount||prior.status==='REJECTED'&&payload.status==='PAID')return {status:409,data:{accepted:false,error:'Payment event reference already used'}};
    return {status:200,data:{accepted:true,duplicate:true,status:prior.status}};
   }
   const invoice=await tx.invoice.findUnique({where:{id:payload.invoiceId}});
@@ -41,6 +41,7 @@ export async function reconcilePaymentEvents(db){
 export function mountPayments(api,db,fail){
  api.post('/webhooks/payment',async(req,res)=>{
   if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');
+  if(!process.env.PAYMENT_SIMULATION_SECRET||process.env.PAYMENT_SIMULATION_SECRET.length<32)throw fail(404,'Payment sandbox unavailable');
   const payload=paymentPayload.parse(req.body),result=await recordPaymentCallback(db,payload,req.get('X-PropertySphere-Signature')||'',process.env.PAYMENT_SIMULATION_SECRET,fail);
   if(result.status!==200)return res.status(result.status).json({error:{message:result.data.error,requestId:req.requestId}});
   res.status(result.status).json({data:result.data});
