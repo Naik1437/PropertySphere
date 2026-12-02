@@ -1,1 +1,47 @@
-{"name":"propertysphere","private":true,"type":"module","engines":{"node":"22.x"},"scripts":{"dev":"next dev","build":"next build","api":"node api/server.mjs","test":"vitest run","migrate":"prisma migrate deploy","seed":"node prisma/seed.mjs"},"dependencies":{"@prisma/client":"6.19.0","@tanstack/react-query":"5.90.5","bcryptjs":"3.0.2","bullmq":"5.63.0","cookie-parser":"1.4.7","express":"5.1.0","express-rate-limit":"8.1.0","helmet":"8.1.0","jsonwebtoken":"9.0.2","next":"15.5.18","react":"19.1.1","react-dom":"19.1.1","swagger-ui-express":"5.0.1","zod":"4.1.12"},"devDependencies":{"@playwright/test":"1.56.1","@testing-library/react":"16.3.0","@types/node":"22.18.12","@types/react":"19.1.16","@types/react-dom":"19.1.9","autoprefixer":"10.4.21","prisma":"6.19.0","supertest":"7.1.4","tailwindcss":"3.4.18","typescript":"5.9.3","vitest":"3.2.4"}}
+{
+  "name": "propertysphere",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "api": "node api/server.mjs",
+    "test": "vitest run",
+    "migrate": "prisma migrate deploy",
+    "seed": "node prisma/seed.mjs",
+    "test:postman": "node docs/prepare-postman.cjs && node docs/run-postman-local.cjs"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0",
+    "@tanstack/react-query": "5.90.5",
+    "bcryptjs": "3.0.2",
+    "bullmq": "5.63.0",
+    "cookie-parser": "1.4.7",
+    "express": "5.1.0",
+    "express-rate-limit": "8.1.0",
+    "helmet": "8.1.0",
+    "jsonwebtoken": "9.0.2",
+    "next": "15.5.18",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "swagger-ui-express": "5.0.1",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@testing-library/react": "16.3.0",
+    "@types/node": "22.18.12",
+    "@types/react": "19.1.16",
+    "@types/react-dom": "19.1.9",
+    "autoprefixer": "10.4.21",
+    "newman": "^6.2.3",
+    "prisma": "6.19.0",
+    "supertest": "7.1.4",
+    "tailwindcss": "3.4.18",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

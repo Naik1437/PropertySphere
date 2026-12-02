@@ -6,7 +6,8 @@ const routes=[...src.matchAll(/api\.(get|post|patch|put|delete)\(['"]([^'"]+)/g)
 const openapi=JSON.parse(readFileSync(new URL('../docs/openapi.json',import.meta.url),'utf8'));
 const postman=JSON.parse(readFileSync(new URL('../docs/propertysphere.postman_collection.json',import.meta.url),'utf8'));
 const documented=Object.entries(openapi.paths).flatMap(([path,methods])=>Object.keys(methods).map(method=>`${method.toUpperCase()} ${path}`));
-const requests=postman.item.map(item=>`${item.request.method.toUpperCase()} ${String(item.request.url).replace('{{baseUrl}}','').replaceAll('{{id}}','{id}')}`);
+const flattenItems=items=>items.flatMap(item=>item.item?flattenItems(item.item):[item]);
+const requests=flattenItems(postman.item).map(item=>`${item.request.method.toUpperCase()} ${String(item.request.url).replace('{{baseUrl}}','').replaceAll('{{id}}','{id}').replace(/\{\{[A-Za-z]+Id\}\}/g,'{id}')}`);
 
 describe('API documentation parity',()=>{
  it('documents every statically registered Express route in OpenAPI and Postman',()=>{

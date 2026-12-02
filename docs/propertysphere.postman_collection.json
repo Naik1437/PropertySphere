@@ -23,6 +23,294 @@
     {
       "key": "esignSignature",
       "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "ownerToken",
+      "value": ""
+    },
+    {
+      "key": "tenantToken",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "unitId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "leaseId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
     }
   ],
   "item": [
@@ -47,8 +335,33 @@
       "request": {
         "method": "POST",
         "url": "{{baseUrl}}/login",
-        "header": []
-      }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"owner@propertysphere.test\",\"password\":\"PropertySphereDemo1!\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Login succeeds\",()=>pm.response.to.have.status(200));pm.environment.set(\"token\",pm.response.json().data.token);"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "POST /refresh",
@@ -59,8 +372,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -72,8 +398,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -119,8 +458,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"unitId\":\"{{unitId}}\",\"kind\":\"INQUIRY\",\"message\":\"Postman local test\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -132,8 +484,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"unitId\":\"{{unitId}}\",\"kind\":\"INQUIRY\",\"message\":\"Postman local test\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -158,8 +523,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"unitId\":\"{{unitId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -171,8 +549,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"unitId\":\"{{unitId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -197,8 +588,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"start\":\"2027-04-01\",\"end\":\"2027-05-01\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -210,8 +614,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -223,8 +640,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"amount\":100,\"note\":\"Postman local test\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -262,8 +692,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"Postman fixture\",\"area\":\"Local\",\"address\":\"Local test address\",\"description\":\"Temporary local fixture\",\"latitude\":12.97,\"longitude\":77.59,\"ownerId\":\"{{ownerId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -275,8 +718,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"Postman fixture\",\"area\":\"Local\",\"address\":\"Local test address\",\"description\":\"Temporary local fixture\",\"latitude\":12.97,\"longitude\":77.59,\"ownerId\":\"{{ownerId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -301,8 +757,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -366,8 +835,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"leaseId\":\"{{leaseId}}\",\"title\":\"Postman test\",\"description\":\"Local test ticket\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -379,8 +861,21 @@
           {
             "key": "Authorization",
             "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        ]
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"leaseId\":\"{{leaseId}}\",\"title\":\"Postman test\",\"description\":\"Local test ticket\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {
@@ -388,8 +883,42 @@
       "request": {
         "method": "POST",
         "url": "{{baseUrl}}/webhooks/payment",
-        "header": []
-      }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\":\"{{$guid}}\",\"invoiceId\":\"{{invoiceId}}\",\"amount\":25000,\"status\":\"PAID\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "var CryptoJS=require('crypto-js');const p=JSON.parse(pm.request.body.raw);const canonical=[p.id,p.invoiceId,p.amount,p.status].join(\"\\n\");const sig=CryptoJS.HmacSHA256(canonical,pm.environment.get(\"paymentSecret\")).toString();pm.request.headers.upsert({key:\"X-PropertySphere-Signature\",value:sig});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Signed payment callback accepted\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "POST /leases/{id}/documents",
@@ -408,7 +937,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"tenant-evidence.txt\",\n  \"content\": \"Synthetic private upload\"\n}",
+          "raw": "{\"name\":\"postman.txt\",\"content\":\"Local fixture\"}",
           "options": {
             "raw": {
               "language": "json"
@@ -494,6 +1023,553 @@
           }
         }
       }
+    },
+    {
+      "name": "Authenticated local business workflow",
+      "item": [
+        {
+          "name": "01 Owner login",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"owner@propertysphere.test\",\"password\":\"PropertySphereDemo1!\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Owner login\",()=>pm.response.to.have.status(200));pm.environment.set(\"ownerToken\",pm.response.json().data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 Owner property",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/properties",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "null",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{ownerToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Owner properties\",()=>pm.response.to.have.status(200));pm.environment.set(\"propertyId\",pm.response.json().data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 Create unit",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/properties/{{propertyId}}/units",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"label\":\"Newman-{{$guid}}\",\"monthlyRent\":27500,\"listed\":true}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{ownerToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Unit created\",()=>pm.response.to.have.status(200));pm.environment.set(\"unitId\",pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 Applicant login",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"prospective@propertysphere.test\",\"password\":\"PropertySphereDemo1!\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Applicant login\",()=>pm.response.to.have.status(200));pm.environment.set(\"tenantToken\",pm.response.json().data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 Submit application",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/applications",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"unitId\":\"{{unitId}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{tenantToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Application submitted\",()=>pm.response.to.have.status(200));pm.environment.set(\"applicationId\",pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 Approve application",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/applications/{{applicationId}}/approve",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"start\":\"2027-03-01\",\"end\":\"2027-04-01\",\"deposit\":25000}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{ownerToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lease approved\",()=>pm.response.to.have.status(200));const x=pm.response.json().data;pm.environment.set(\"leaseId\",x.id);for(const k of [\"unitId\",\"applicationId\",\"tenantId\",\"start\",\"end\",\"monthlyRent\",\"deposit\"])pm.environment.set(\"lease_\"+k,x[k]);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 Signed e-sign sandbox callback",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhooks/esign-sandbox/callback",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-PropertySphere-Esign-Signature",
+                "value": "{{esignSignature}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var CryptoJS=require('crypto-js');const e=pm.environment;const signedAt=new Date().toISOString(),expiresAt=new Date(Date.now()+15*60*1000).toISOString(),id=pm.variables.replaceIn(\"{{$guid}}\");const date=x=>String(x).slice(0,10);const bytes=[\"PROPERTYSPHERE LOCAL E-SIGNATURE SANDBOX\",\"NOT LEGALLY BINDING\",\"Lease: \"+e.get(\"leaseId\"),\"Application: \"+e.get(\"lease_applicationId\"),\"Tenant: \"+e.get(\"lease_tenantId\"),\"Unit: \"+e.get(\"lease_unitId\"),\"Start: \"+date(e.get(\"lease_start\")),\"End: \"+date(e.get(\"lease_end\")),\"Monthly rent: INR \"+e.get(\"lease_monthlyRent\"),\"Deposit: INR \"+e.get(\"lease_deposit\")].join(\"\\n\");const hash=CryptoJS.SHA256(bytes).toString();const p={eventId:id,leaseId:e.get(\"leaseId\"),status:\"SIGNED\",documentHash:hash,signedAt,expiresAt};const canonical=[p.eventId,p.leaseId,p.status,p.documentHash,p.signedAt,p.expiresAt].join(\"\\n\");pm.request.body.update(JSON.stringify(p));pm.request.headers.upsert({key:\"X-PropertySphere-Esign-Signature\",value:CryptoJS.HmacSHA256(canonical,e.get(\"esignSecret\")).toString()});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Signed e-sign callback accepted\",()=>pm.response.to.have.status(200));pm.expect(pm.response.json().data.accepted).equal(true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 Tenant role login after signing",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"prospective@propertysphere.test\",\"password\":\"PropertySphereDemo1!\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Promoted tenant login\",()=>pm.response.to.have.status(200));pm.environment.set(\"tenantToken\",pm.response.json().data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 Tenant invoices",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/invoices",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "null",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{tenantToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Invoices listed\",()=>pm.response.to.have.status(200));const rows=pm.response.json().data;const unpaid=rows.find(x=>!x.paid);pm.expect(unpaid).to.exist;pm.environment.set(\"invoiceId\",unpaid.id);pm.environment.set(\"callbackInvoiceId\",unpaid.id);pm.environment.set(\"callbackAmount\",unpaid.amount);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 Signed payment webhook",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhooks/payment",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-PropertySphere-Signature",
+                "value": "{{paymentSignature}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id\":\"\",\"invoiceId\":\"{{callbackInvoiceId}}\",\"amount\":\"{{callbackAmount}}\",\"status\":\"PAID\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var CryptoJS=require('crypto-js');const p=JSON.parse(pm.request.body.raw);p.id=pm.variables.replaceIn(\"{{$guid}}\");p.invoiceId=pm.environment.get(\"callbackInvoiceId\");p.amount=Number(pm.environment.get(\"callbackAmount\"));pm.request.body.update(JSON.stringify(p));const canonical=[p.id,p.invoiceId,p.amount,p.status].join(\"\\n\");pm.request.headers.upsert({key:\"X-PropertySphere-Signature\",value:CryptoJS.HmacSHA256(canonical,pm.environment.get(\"paymentSecret\")).toString()});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Signed payment callback accepted\",()=>pm.response.to.have.status(200));pm.expect(pm.response.json().data.accepted).equal(true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 Sandbox invoice payment",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/invoices/{{invoiceId}}/simulate-pay",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{tenantToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Invoice paid\",()=>pm.response.to.have.status(200));pm.expect(pm.response.json().data.paid).equal(true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 Tenant inbox",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notifications",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "null",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{tenantToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Tenant inbox\",()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 Owner analytics",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/analytics/portfolio",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "null",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{ownerToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Portfolio analytics\",()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14 Expected authorization rejection",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/payments/reconcile",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": {
+                "token": "{{tenantToken}}"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Non-admin denied reconciliation\",()=>pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
