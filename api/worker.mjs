@@ -1,6 +1,7 @@
 import {Queue,Worker} from 'bullmq';
 import {PrismaClient} from '@prisma/client';
 import {createHash} from 'node:crypto';
+import {sendLocalMail} from './smtp.mjs';
 
 const db=new PrismaClient();
 const redis=new URL(process.env.REDIS_URL||'redis://localhost:6379');
@@ -12,8 +13,10 @@ const worker=new Worker('propertysphere',async job=>{
  if(job.name==='invoice-reminder'){
   const invoice=await db.invoice.findUnique({where:{id:job.data.invoiceId},include:{lease:true}});
   if(!invoice||invoice.paid)return {skipped:true};
-  await db.$transaction(async tx=>{await tx.jobReceipt.create({data:{jobId}});await tx.audit.create({data:{actorId:invoice.lease.tenantId,action:'notification.local-simulated.invoice-reminder',targetId:invoice.id}});});
-  return {invoiceId:invoice.id,delivery:'local-simulator'};
+  const account=await db.account.findUnique({where:{id:invoice.lease.tenantId},select:{email:true}});
+  const delivery=await sendLocalMail({to:account.email,subject:'PropertySphere rent reminder',text:`Your rent invoice for ${invoice.due.toISOString().slice(0,10)} is due. Amount: INR ${invoice.amount}.`});
+  await db.$transaction(async tx=>{await tx.jobReceipt.create({data:{jobId}});await tx.audit.create({data:{actorId:invoice.lease.tenantId,action:delivery.delivery==='local-smtp'?'notification.local-smtp.delivered':'notification.local-simulated.delivered',targetId:invoice.id}});});
+  return {invoiceId:invoice.id,delivery:delivery.delivery};
  }
  throw new Error('Unsupported job');
 },{connection,concurrency:4});

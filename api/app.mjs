@@ -102,7 +102,7 @@ api.get('/interactions',async(req,res)=>{
  send(res,await db.interaction.findMany({where:scope,take:50,orderBy:{id:'asc'}}));
 });
 api.get('/me',(req,res)=>send(res,{id:req.user.sub,role:req.user.role}));
-api.get('/notifications',async(req,res)=>{requireRole(req,'tenant');const events=await db.audit.findMany({where:{actorId:req.user.sub,action:{startsWith:'notification.local-simulated.'}},take:50,orderBy:{created:'desc'}});send(res,events.map(event=>({id:event.id,status:'DELIVERED_LOCAL_SIMULATOR',title:event.action.endsWith('invoice-reminder')?'Rent reminder':'Notification',created:event.created,targetId:event.targetId})));});
+api.get('/notifications',async(req,res)=>{requireRole(req,'tenant');const events=await db.audit.findMany({where:{actorId:req.user.sub,action:{startsWith:'notification.'}},take:50,orderBy:{created:'desc'}});send(res,events.map(event=>({id:event.id,status:event.action.includes('local-smtp')?'DELIVERED_LOCAL_SMTP':'DELIVERED_LOCAL_SIMULATOR',title:'Rent reminder',created:event.created,targetId:event.targetId})));});
 api.get('/analytics/portfolio',async(req,res)=>{
  if(!['owner','administrator'].includes(req.user.role))throw fail(403,'Analytics unavailable for this role');
  const propertyScope=req.user.role==='owner'?{ownerId:req.user.sub}:{};

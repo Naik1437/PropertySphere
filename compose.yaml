@@ -10,6 +10,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  objectstore:
+    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f846d6
+    command: [server, -s3, -dir=/data, -s3.port=8333, -master.port=9333, -volume.port=8080]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-propertiesphere-local}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-ci-only-seaweedfs-synthetic-fixture-key}
+    volumes: [object-data:/data]
+    networks: [data]
+    mem_limit: 384m
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [queue]
+    mem_limit: 128m
   db:
     image: postgres:16
     environment:
@@ -26,12 +40,18 @@ services:
       retries: 20
   api:
     build: .
-    command: sh -c "npm run migrate && npm run api"
+    command: sh -c "npm run migrate && node api/migrate-private-storage.mjs && npm run api"
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       PAYMENT_SIMULATION_SECRET: ${PAYMENT_SIMULATION_SECRET:-}
       ENABLE_SIMULATIONS: ${ENABLE_SIMULATIONS:-false}
+      OBJECT_STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://objectstore:8333
+      S3_BUCKET: propertysphere-private
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-propertiesphere-local}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-ci-only-seaweedfs-synthetic-fixture-key}
       REDIS_URL: redis://redis:6379
     networks: [application, data, queue]
     volumes: [private-files:/workspace/private-data]
@@ -44,6 +64,8 @@ services:
         condition: service_healthy
       db:
         condition: service_healthy
+      objectstore:
+        condition: service_started
     healthcheck:
       test: [CMD, node, -e, "fetch('http://localhost:4000/api/v1/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
@@ -79,6 +101,9 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       REDIS_URL: redis://redis:6379
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM: notifications@property-sphere.test
     networks: [data, queue]
     read_only: true
     tmpfs: [/tmp]
@@ -87,6 +112,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      mailpit:
+        condition: service_started
       db:
         condition: service_healthy
     healthcheck:
@@ -104,5 +131,6 @@ volumes:
   database:
   redis-data:
   private-files:
+  object-data:
 
 
