@@ -19,3 +19,9 @@ GitHub protects main with the five required checks, current branch status, conve
 [PR #2](https://github.com/Naik1437/PropertySphere/pull/2) carries the CI fixes. The [first review run](https://github.com/Naik1437/PropertySphere/actions/runs/46938021682) verified the Python runner adjustment and migration policy. The [next run](https://github.com/Naik1437/PropertySphere/actions/runs/46940632693) passed Node, Python, dependency audit and migration policy. Integration reached the UI container and stopped during startup. The audit gate uses its original high severity threshold and reports two moderate findings.
 
 The UI build change lets the non-root container user write the framework's generated files. Integration retests the complete startup and sandbox workflow on GitHub. Main remains protected and requires an independent approval. A reviewed release tag and deployment evidence are pending.
+
+## Demo-screen verification (2026-12-03)
+
+Fix: the production UI build failed type checking because `RecordRow` in `app/page.tsx` lacked `kind`, `message` and `scheduled`, which the inquiries screen reads. The type now declares them and the `ui` image builds and starts healthy.
+
+Local verification against the running Compose stack: Playwright 7/7 passed in Microsoft Edge (via `PW_CHROMIUM_PATH`), covering the role portals and the demo inquiry, maintenance and invoice screens. Demo inquiries, maintenance requests (assign, in-progress, resolve), broker status updates and one sandbox payment were created through the public API. A rent reminder was delivered by the worker queue through local SMTP (Mailpit message, audit row and `GET /notifications` item). Local simulation only; no external provider, deployment or paid service was used.
