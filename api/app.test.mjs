@@ -19,4 +19,13 @@ describe('API boundary',()=>{
  it('rejects malformed login input before querying PostgreSQL',async()=>{
   await request(app).post('/api/v1/login').send({email:'invalid'}).expect(400);
  });
+ it('requires the complete coordinate triple for radius search',async()=>{
+  await request(app).get('/api/v1/listings?radiusKm=5').expect(400);
+ });
+ it('rejects refresh without the httpOnly refresh cookie',async()=>{
+  await request(app).post('/api/v1/refresh').expect(401);
+ });
+ it('requires authentication for deposit settlement',async()=>{
+  await request(app).post('/api/v1/leases/00000000-0000-4000-8000-000000000001/deposit/settle').send({amount:1,note:'x'}).expect(401);
+ });
 });

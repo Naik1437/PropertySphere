@@ -41,3 +41,14 @@ test('all six role portals show their role-specific screens',async({page})=>{
   }
  }
 });
+
+test('public listing radius filter returns nearby inventory',async({page})=>{
+ await page.goto('http://localhost:3000');
+ await page.getByLabel('Neighbourhood or property').fill('');
+ await page.getByText('Filter by distance').click();
+ await page.getByLabel('Latitude').fill('12.9698');
+ await page.getByLabel('Longitude').fill('77.7500');
+ await page.getByLabel('Radius, km').fill('5');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'The Canopy'})).toBeVisible();
+});

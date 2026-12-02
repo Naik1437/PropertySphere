@@ -43,6 +43,32 @@
       }
     },
     {
+      "name": "POST /refresh",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/refresh",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /logout",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/logout",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
       "name": "GET /listings",
       "request": {
         "method": "GET",
@@ -81,6 +107,19 @@
       "request": {
         "method": "POST",
         "url": "{{baseUrl}}/interactions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PATCH /interactions/{id}/status",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/interactions/{{id}}/status",
         "header": [
           {
             "key": "Authorization",
@@ -142,6 +181,19 @@
       }
     },
     {
+      "name": "POST /leases/{id}/renew",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/leases/{{id}}/renew",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
       "name": "POST /leases/{id}/simulate-signature",
       "request": {
         "method": "POST",
@@ -155,10 +207,114 @@
       }
     },
     {
+      "name": "POST /leases/{id}/deposit/settle",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/leases/{{id}}/deposit/settle",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
       "name": "GET /leases/{id}/documents",
       "request": {
         "method": "GET",
         "url": "{{baseUrl}}/leases/{{id}}/documents",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /properties",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/properties",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /properties",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/properties",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /properties/{id}/units",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/properties/{{id}}/units",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /invoices",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/invoices",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /invoices/{id}/simulate-pay",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/invoices/{{id}}/simulate-pay",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /analytics/portfolio",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/analytics/portfolio",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /analytics/areas",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/analytics/areas",
         "header": [
           {
             "key": "Authorization",

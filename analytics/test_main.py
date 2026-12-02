@@ -14,3 +14,14 @@ def test_portfolio():
 
 def test_invalid_occupancy():
     assert client.post("/v1/portfolio", json={**INPUT, "occupied_units": 5}).status_code == 422
+
+def test_area_analytics():
+    response = client.post("/v1/areas", json={"areas": [
+        {"area":"Whitefield","total_units":4,"occupied_units":3,"monthly_rent":90000},
+        {"area":"Indiranagar","total_units":2,"occupied_units":0,"monthly_rent":0}
+    ]})
+    assert response.status_code == 200
+    assert response.json()["areas"][1]["occupancy"] == 0.75
+
+def test_invalid_area_occupancy():
+    assert client.post("/v1/areas", json={"areas":[{"area":"x","total_units":1,"occupied_units":2,"monthly_rent":1}]}).status_code == 422

@@ -4,7 +4,7 @@ services:
     image: redis:7-alpine
     command: [redis-server, --appendonly, "yes"]
     volumes: [redis-data:/data]
-    networks: [application]
+    networks: [queue]
     healthcheck:
       test: [CMD, redis-cli, ping]
       interval: 5s
@@ -33,8 +33,12 @@ services:
       PAYMENT_SIMULATION_SECRET: ${PAYMENT_SIMULATION_SECRET:-}
       ENABLE_SIMULATIONS: ${ENABLE_SIMULATIONS:-false}
       REDIS_URL: redis://redis:6379
-    networks: [application, data]
+    networks: [application, data, queue]
     volumes: [private-files:/workspace/private-data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     depends_on:
       redis:
         condition: service_healthy
@@ -52,6 +56,11 @@ services:
       API_ORIGIN: http://api:4000
     ports:
       - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:3000').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     networks: [application]
     depends_on:
       api:
@@ -70,15 +79,26 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       REDIS_URL: redis://redis:6379
-    networks: [application, data]
+    networks: [data, queue]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     depends_on:
       redis:
         condition: service_healthy
       db:
         condition: service_healthy
+    healthcheck:
+      test: [CMD, node, --input-type=module, -e, "import {Queue} from 'bullmq';const q=new Queue('propertysphere',{connection:{host:'redis'}});await q.client;await q.close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 networks:
   application:
   data:
+    internal: true
+  queue:
     internal: true
 volumes:
   database:

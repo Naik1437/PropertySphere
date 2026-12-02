@@ -5,3 +5,5 @@ COPY package*.json ./
 RUN npm install --no-audit --no-fund
 COPY . .
 RUN npx prisma generate
+RUN mkdir -p /workspace/private-data && chown -R node:node /workspace
+USER node

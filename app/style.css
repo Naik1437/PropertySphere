@@ -28,6 +28,7 @@ button:disabled{opacity:.45}
 input,textarea{display:block;border:1px solid #b5c4b7;border-radius:8px;padding:8px;width:100%;color:#182c24}
 label{display:block;margin-bottom:8px;font-weight:650}
 .search div,.pagination{display:flex;align-items:center;gap:10px}
+.distance-fields{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-top:14px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid #e3e9e1}th{font-size:12px;color:#53685b;text-transform:uppercase;letter-spacing:.08em}
 .pagination,.sign,footer{margin-top:22px;margin-bottom:22px}
 .sign{max-width:440px}
 footer{padding:26px 0;border-top:1px solid #dbe4d7;color:#65746b;font-size:13px}

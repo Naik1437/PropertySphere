@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import {rentDates,transitions} from './domain.mjs';
+import {rentDates,transitions,distanceKm} from './domain.mjs';
 import {putPrivateObject,getPrivateObject} from './storage.mjs';
 
 const db = new PrismaClient();
@@ -58,23 +58,28 @@ api.post('/refresh',async(req,res)=>{
  const digest=createHash('sha256').update(token).digest('hex');
  const result=await db.$transaction(async tx=>{
   const session=await tx.session.findUnique({where:{digest}});
-  if(!session||session.expires<=new Date()||session.used){if(session)await tx.session.updateMany({where:{family:session.family},data:{expires:new Date(0)}});throw fail(401,'Refresh session expired');}
+  if(!session)return {error:'Refresh session expired'};
+  if(session.expires<=new Date()||session.used){await tx.session.updateMany({where:{family:session.family},data:{expires:new Date(0)}});return {error:'Refresh session expired'};}
   const claimed=await tx.session.updateMany({where:{digest,used:false},data:{used:true}});
-  if(!claimed.count)throw fail(401,'Refresh session already used');
+  if(!claimed.count){await tx.session.updateMany({where:{family:session.family},data:{expires:new Date(0)}});return {error:'Refresh session already used'};}
   const refresh=randomBytes(48).toString('base64url');
   const account=await tx.account.findUnique({where:{id:session.accountId}});
   await tx.session.create({data:{digest:createHash('sha256').update(refresh).digest('hex'),accountId:session.accountId,family:session.family,expires:new Date(Date.now()+30*86400000)}});
   return {refresh,account};
  });
+ if(result.error)throw fail(401,result.error);
  res.cookie('ps_refresh',result.refresh,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',path:'/api/v1',maxAge:30*86400000});
  send(res,{role:result.account.role,token:jwt.sign({role:result.account.role},secret,{subject:result.account.id,expiresIn:'15m'})});
 });
-api.post('/logout',async(req,res)=>{const token=req.cookies?.ps_refresh;if(token)await db.session.updateMany({where:{digest:createHash('sha256').update(token).digest('hex')},data:{expires:new Date(0)}});res.clearCookie('ps_refresh',{path:'/api/v1'});send(res,{status:'signed-out'});});
+api.post('/logout',async(req,res)=>{const token=req.cookies?.ps_refresh;if(token){const session=await db.session.findUnique({where:{digest:createHash('sha256').update(token).digest('hex')}});if(session)await db.session.updateMany({where:{family:session.family},data:{expires:new Date(0)}});}res.clearCookie('ps_refresh',{path:'/api/v1'});send(res,{status:'signed-out'});});
 api.get('/listings',async(req,res)=>{
- const {q,page,max}=z.object({q:z.string().max(100).optional(),page:pageSchema,max:z.coerce.number().int().positive().optional()}).parse(req.query);
+ const {q,page,max,lat,lon,radiusKm}=z.object({q:z.string().max(100).optional(),page:pageSchema,max:z.coerce.number().int().positive().optional(),lat:z.coerce.number().min(-90).max(90).optional(),lon:z.coerce.number().min(-180).max(180).optional(),radiusKm:z.coerce.number().positive().max(100).optional()}).superRefine((v,c)=>{if((v.radiusKm!==undefined)!==(v.lat!==undefined&&v.lon!==undefined))c.addIssue({code:'custom',message:'Provide latitude, longitude and radius together'});if((v.lat===undefined)!==(v.lon===undefined))c.addIssue({code:'custom',message:'Provide both coordinates'});}).parse(req.query);
  const now=new Date();
- const rows=await db.unit.findMany({where:{listed:true,monthlyRent:{lte:max},leases:{none:{status:'ACTIVE',start:{lte:now},end:{gt:now}}},property:q?{OR:[{area:{contains:q,mode:'insensitive'}},{title:{contains:q,mode:'insensitive'}}]}:undefined},orderBy:{id:'asc'},skip:(page-1)*12,take:12,include:unitJoin});
- send(res,rows.map(({property,...unit})=>({...unit,property:{title:property.title,area:property.area,address:property.address,description:property.description,latitude:property.latitude,longitude:property.longitude}})));
+ const propertyFilters=[];if(q)propertyFilters.push({OR:[{area:{contains:q,mode:'insensitive'}},{title:{contains:q,mode:'insensitive'}}]});
+ if(radiusKm){const latitudeDelta=radiusKm/110.574,longitudeDelta=radiusKm/(111.32*Math.max(.01,Math.cos(lat*Math.PI/180)));propertyFilters.push({latitude:{gte:lat-latitudeDelta,lte:lat+latitudeDelta}},{longitude:{gte:lon-longitudeDelta,lte:lon+longitudeDelta}});}
+ const rows=await db.unit.findMany({where:{listed:true,monthlyRent:{lte:max},leases:{none:{status:'ACTIVE',start:{lte:now},end:{gt:now}}},property:propertyFilters.length?{AND:propertyFilters}:undefined},orderBy:{id:'asc'},skip:radiusKm?0:(page-1)*12,take:radiusKm?1000:12,include:unitJoin});
+ const candidates=radiusKm?rows.filter(row=>distanceKm(lat,lon,row.property.latitude,row.property.longitude)<=radiusKm):rows;
+ send(res,candidates.slice(radiusKm?(page-1)*12:0,radiusKm?page*12:candidates.length).map(({property,...unit})=>({...unit,property:{title:property.title,area:property.area,address:property.address,description:property.description,latitude:property.latitude,longitude:property.longitude}})));
 });
 mountPayments(api,db,fail);
 api.use(auth);
@@ -110,6 +115,13 @@ api.get('/analytics/portfolio',async(req,res)=>{
  const origin=process.env.ANALYTICS_ORIGIN||'http://analytics:8000';
  try{const response=await fetch(origin+'/v1/portfolio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(4000)});if(!response.ok)throw new Error('Analytics service returned '+response.status);send(res,{...await response.json(),source:'live-local-analytics',asOf:body.as_of});}
  catch(error){throw Object.assign(fail(503,'Analytics service unavailable'),{cause:error});}
+});
+api.get('/analytics/areas',async(req,res)=>{
+ if(!['owner','administrator'].includes(req.user.role))throw fail(403,'Analytics unavailable for this role');
+ const scope=req.user.role==='owner'?{ownerId:req.user.sub}:{};
+ const units=await db.unit.findMany({where:{property:scope},include:{property:{select:{area:true}},leases:{where:{status:'ACTIVE',start:{lte:new Date()},end:{gt:new Date()}},select:{monthlyRent:true}}},take:2000});
+ const groups=new Map();for(const unit of units){const area=unit.property.area,group=groups.get(area)||{area,total_units:0,occupied_units:0,monthly_rent:0};group.total_units++;if(unit.leases.length){group.occupied_units++;group.monthly_rent+=unit.leases[0].monthlyRent;}groups.set(area,group);}
+ try{const response=await fetch((process.env.ANALYTICS_ORIGIN||'http://analytics:8000')+'/v1/areas',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({areas:[...groups.values()]}),signal:AbortSignal.timeout(4000)});if(!response.ok)throw fail(503,'Analytics service unavailable');send(res,{...(await response.json()),source:'live-local-analytics'});}catch(error){if(error.status)throw error;throw fail(503,'Analytics service unavailable');}
 });
 api.post('/properties',async(req,res)=>{
  requireRole(req,'owner','broker');const input=z.object({title:text,area:text,address:text,description:text,latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),ownerId:uid.optional()}).parse(req.body);
@@ -166,13 +178,14 @@ api.post('/leases/:id/renew',async(req,res)=>{
 api.post('/leases/:id/simulate-signature',async(req,res)=>{
  if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');
  const id=uid.parse(req.params.id);
- send(res,await db.$transaction(async tx=>{
+ let stagedObject;
+ try{send(res,await db.$transaction(async tx=>{
   const lease=await tx.lease.findUnique({where:{id}});
   if(!lease||lease.tenantId!==req.user.sub)throw fail(404,'Lease unavailable');
   const change=await tx.lease.updateMany({where:{id,status:'PENDING_SIGNATURE'},data:{status:'ACTIVE'}});
   if(!change.count)throw fail(409,'Lease already completed');
   await tx.invoice.createMany({data:rentDates(lease.start,lease.end).map(due=>({leaseId:id,due,amount:lease.monthlyRent}))});
-  const content=Buffer.from('Simulated contract for lease '+id),storageKey=await putPrivateObject(content);
+  const content=Buffer.from('Simulated contract for lease '+id),storageKey=await putPrivateObject(content);stagedObject=storageKey;
   await tx.document.create({data:{leaseId:id,name:'sandbox-contract.txt',storageKey}});
   if(lease.applicationId)await tx.application.update({where:{id:lease.applicationId},data:{status:'APPROVED'}});
   const account=await tx.account.findUnique({where:{id:req.user.sub}});
@@ -180,11 +193,11 @@ api.post('/leases/:id/simulate-signature',async(req,res)=>{
   if(role!==account.role)await tx.account.update({where:{id:account.id},data:{role}});
   await audit(tx,req.user.sub,'lease.sandbox-activated',id);
   return {id,status:'ACTIVE',role,token:jwt.sign({role},secret,{subject:req.user.sub,expiresIn:'15m'})};
- }));
+ }));}catch(error){if(stagedObject)await removePrivateObject(stagedObject).catch(()=>{});if(error.name==='PrismaClientUnknownRequestError')throw fail(409,'Lease activation conflicted with a concurrent workflow');throw error;}
 });
 api.post('/leases/:id/deposit/settle',auth,async(req,res)=>{
  requireRole(req,'owner','administrator');const id=uid.parse(req.params.id),input=z.object({amount:z.number().int().min(0),note:text}).parse(req.body);
- send(res,await db.$transaction(async tx=>{const lease=await tx.lease.findUnique({where:{id},include:leaseJoin});if(!lease||!manage(req.user,lease.unit.property))throw fail(404,'Lease unavailable');const current=await tx.depositSettlement.aggregate({where:{leaseId:id},_sum:{amount:true}});const settled=current._sum.amount||0;if(settled+input.amount>lease.deposit)throw fail(400,'Settlement exceeds deposit balance');const row=await tx.depositSettlement.create({data:{leaseId:id,amount:input.amount,note,actorId:req.user.sub}});await audit(tx,req.user.sub,'deposit.settled',id);return {settled:settled+row.amount,balance:lease.deposit-settled-row.amount};}));
+ send(res,await db.$transaction(async tx=>{const lease=await tx.lease.findUnique({where:{id},include:leaseJoin});if(!lease||!manage(req.user,lease.unit.property))throw fail(404,'Lease unavailable');const current=await tx.depositSettlement.aggregate({where:{leaseId:id},_sum:{amount:true}});const settled=current._sum.amount||0;if(settled+input.amount>lease.deposit)throw fail(400,'Settlement exceeds deposit balance');const row=await tx.depositSettlement.create({data:{leaseId:id,amount:input.amount,note:input.note,actorId:req.user.sub}});await audit(tx,req.user.sub,'deposit.settled',id);return {settled:settled+row.amount,balance:lease.deposit-settled-row.amount};}));
 });
 api.get('/invoices',async(req,res)=>{const scope=req.user.role==='administrator'?{}:req.user.role==='tenant'?{lease:{tenantId:req.user.sub}}:{lease:{unit:{property:{ownerId:req.user.sub}}}};send(res,await db.invoice.findMany({where:scope,take:100,orderBy:{due:'asc'}}));});
 api.post('/invoices/:id/simulate-pay',async(req,res)=>{if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');requireRole(req,'tenant');const id=uid.parse(req.params.id);send(res,await db.$transaction(async tx=>{const invoice=await tx.invoice.findUnique({where:{id},include:{lease:true}});if(!invoice||invoice.lease.tenantId!==req.user.sub)throw fail(404,'Invoice unavailable');if(invoice.paid)return {id,paid:true,duplicate:true};const eventId=randomUUID();await tx.paymentEvent.create({data:{id:eventId,invoiceId:id,amount:invoice.amount}});const changed=await tx.invoice.updateMany({where:{id,paid:false},data:{paid:true}});if(changed.count)await audit(tx,req.user.sub,'invoice.sandbox-paid',id);return {id,paid:true};}));});
@@ -233,8 +246,9 @@ api.post('/maintenance/:id/transition',async(req,res)=>{
 });
 app.use((req,res)=>res.status(404).json({error:{message:'Route unavailable',requestId:req.requestId}}));
 app.use((err,req,res,next)=>{
- const conflict=err.code==='P2002'||err.message?.includes('no_overlapping_active_leases');
+ const conflict=err.code==='P2002'||err.code==='P2004'||err.code==='23P01'||/no_overlapping_active_leases|23P01|exclusion constraint/i.test(err.message||'');
  const status=err.status||(err instanceof z.ZodError?400:conflict?409:500);
+ if(status>=500)console.error(JSON.stringify({requestId:req.requestId,errorType:err.name,code:err.code||null,exclusionConstraint:/no_overlapping_active_leases|23P01|exclusion constraint/i.test(err.message||'')}));
  const message=err instanceof z.ZodError?'Check the submitted fields':conflict?'The operation conflicts with an existing record':status>=500?'Service unavailable':err.message;
  res.status(status).json({error:{message,requestId:req.requestId}});
 });

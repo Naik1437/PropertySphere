@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {createHmac,randomUUID} from 'node:crypto';
+import {PrismaClient} from '@prisma/client';
+import {readdir} from 'node:fs/promises';
+
+const db=new PrismaClient(),base='http://127.0.0.1:4000/api/v1';
+const requestIds=[];
+const today=new Date().toISOString().slice(0,10),end=new Date(Date.now()+35*86400000).toISOString().slice(0,10),startDate=new Date(today+'T00:00:00.000Z'),endDate=new Date(end+'T00:00:00.000Z');
+async function login(role){const r=await fetch(base+'/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:role+'@propertysphere.test',password:'PropertySphereDemo1!'})});assert.equal(r.status,200,'login '+role);return {token:(await r.json()).data.token,cookie:r.headers.getSetCookie?.()[0]?.split(';')[0]||r.headers.get('set-cookie')?.split(';')[0]};}
+const req=async(token,path,method='GET',body)=>{const response=await fetch(base+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
+const paymentReq=async(body,signature)=>{const response=await fetch(base+'/webhooks/payment',{method:'POST',headers:{'content-type':'application/json','X-PropertySphere-Signature':signature},body:JSON.stringify(body)});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
+const accounts={};let property,units=[],originalProspectRole,rows={apps:[],leases:[],invoices:[],documents:[],maintenance:[]};
+try{
+ for(const role of ['owner','broker','prospective','tenant','facility','administrator'])accounts[role]=await login(role);
+ const owner=await db.account.findUnique({where:{email:'owner@propertysphere.test'}}),tenant=await db.account.findUnique({where:{email:'tenant@propertysphere.test'}}),prospect=await db.account.findUnique({where:{email:'prospective@propertysphere.test'}}),facility=await db.account.findUnique({where:{email:'facility@propertysphere.test'}});
+ originalProspectRole=prospect.role;
+ property=await db.property.create({data:{ownerId:owner.id,title:'Incident Fixture',area:'Test Area',address:'Local test only',description:'Incident test',latitude:12.9698,longitude:77.7500,units:{create:Array.from({length:5},(_,i)=>({label:'INC-'+i,monthlyRent:30000,listed:true}))},brokerId:null},include:{units:true}});units=property.units;
+
+ // Incident 1: concurrent activation is protected by the PostgreSQL exclusion constraint.
+ const overlapApps=await Promise.all([tenant,prospect].map(a=>db.application.create({data:{unitId:units[0].id,applicantId:a.id,status:'LEASE_PENDING'}})));rows.apps.push(...overlapApps);
+ rows.leases=await Promise.all(overlapApps.map((a,i)=>db.lease.create({data:{unitId:units[0].id,applicationId:a.id,tenantId:a.applicantId,start:startDate,end:endDate,monthlyRent:30000,deposit:50000}})));
+ const overlap=await Promise.all(rows.leases.map((l,i)=>req(accounts[i?'prospective':'tenant'].token,`/leases/${l.id}/simulate-signature`,'POST',{})));
+ const overlapCodes=overlap.map(r=>r.status).sort();assert.deepEqual(overlapCodes,[200,409]);
+ const activeCount=await db.lease.count({where:{unitId:units[0].id,status:'ACTIVE'}});assert.equal(activeCount,1);
+
+ // Incident 2: concurrent duplicate applications produce one persistent row.
+ const duplicate=await Promise.all([1,2].map(()=>req(accounts.prospective.token,'/applications','POST',{unitId:units[1].id})));
+ const duplicateCount=await db.application.count({where:{unitId:units[1].id,applicantId:prospect.id,status:'SUBMITTED'}});assert.equal(duplicateCount,1);assert.equal(duplicate.filter(r=>r.ok).length,1);
+ const duplicateRows=await db.application.findMany({where:{unitId:units[1].id,applicantId:prospect.id}});rows.apps.push(...duplicateRows);
+
+ // Payment mismatch and idempotent replay.
+ const paymentLease=await db.lease.create({data:{unitId:units[2].id,tenantId:tenant.id,start:startDate,end:endDate,monthlyRent:30000,deposit:10000,status:'ACTIVE'}});rows.leases.push(paymentLease);
+ const invoice=await db.invoice.create({data:{leaseId:paymentLease.id,due:startDate,amount:30000}});rows.invoices.push(invoice);
+ const eventId=randomUUID(),secret=process.env.PAYMENT_SIMULATION_SECRET;
+ const sig=(amount)=>createHmac('sha256',secret).update(`${eventId}\n${invoice.id}\n${amount}`).digest('hex');
+ const wrong=await paymentReq({id:eventId,invoiceId:invoice.id,amount:29000},sig(29000));assert.equal(wrong.status,409);assert.equal((await db.invoice.findUnique({where:{id:invoice.id}})).paid,false);
+ const good=()=>paymentReq({id:eventId,invoiceId:invoice.id,amount:30000},sig(30000));
+ assert.equal((await good()).status,200);assert.equal((await good()).status,200);assert.equal(await db.paymentEvent.count({where:{id:eventId}}),1);
+
+ // Incident 4: private document is available to its tenant and denied to unrelated facility staff.
+ const doc=await db.document.create({data:{leaseId:paymentLease.id,name:'incident.txt',content:Buffer.from('private-fixture')}});rows.documents.push(doc);
+ const tenantDoc=await req(accounts.tenant.token,`/documents/${doc.id}`);assert.equal(tenantDoc.status,200);assert.equal(tenantDoc.headers.get('cache-control'),'private, no-store');
+ const denied=await req(accounts.facility.token,`/documents/${doc.id}`);assert.equal(denied.status,404);assert.equal((await denied.text()).includes('private-fixture'),false);
+
+ // Incident 5: duplicate invoice insertion makes signature activation roll back atomically.
+ const failedApp=await db.application.create({data:{unitId:units[3].id,applicantId:tenant.id,status:'LEASE_PENDING'}});rows.apps.push(failedApp);
+ const failedLease=await db.lease.create({data:{unitId:units[3].id,applicationId:failedApp.id,tenantId:tenant.id,start:startDate,end:endDate,monthlyRent:30000,deposit:10000}});rows.leases.push(failedLease);
+ const due=new Date(today+'T00:00:00.000Z');const duplicateInvoice=await db.invoice.create({data:{leaseId:failedLease.id,due,amount:30000}});rows.invoices.push(duplicateInvoice);
+ const objectsBefore=(await readdir('/workspace/private-data').catch(()=>[])).length;
+ const failure=await req(accounts.tenant.token,`/leases/${failedLease.id}/simulate-signature`,'POST',{});assert.equal(failure.status,409);
+ assert.equal((await db.lease.findUnique({where:{id:failedLease.id}})).status,'PENDING_SIGNATURE');assert.equal(await db.document.count({where:{leaseId:failedLease.id}}),0);assert.equal((await readdir('/workspace/private-data').catch(()=>[])).length,objectsBefore,'failed signature must remove staged file');
+
+ // Renewal, deposit, maintenance state machine and resource ownership boundary.
+ const renewal=await req(accounts.tenant.token,`/leases/${paymentLease.id}/renew`,'POST',{start:end,end:new Date(Date.now()+65*86400000).toISOString().slice(0,10)});assert.equal(renewal.status,200);const renewed=(await renewal.json()).data;rows.leases.push(renewed);if(renewed.applicationId)rows.apps.push(await db.application.findUnique({where:{id:renewed.applicationId}}));
+ const settle=await req(accounts.owner.token,`/leases/${paymentLease.id}/deposit/settle`,'POST',{amount:2500,note:'incident test'});if(settle.status!==200)throw new Error(await settle.text());assert.equal((await settle.json()).data.balance,7500);
+ const tooMuch=await req(accounts.owner.token,`/leases/${paymentLease.id}/deposit/settle`,'POST',{amount:8000,note:'over balance'});assert.equal(tooMuch.status,400);
+ const ticketRes=await req(accounts.tenant.token,'/maintenance','POST',{leaseId:paymentLease.id,title:'Test leak',description:'Synthetic incident fixture'});assert.equal(ticketRes.status,200);const ticket=(await ticketRes.json()).data;rows.maintenance.push(ticket);
+ for(const [token,status,extra] of [[accounts.administrator.token,'ASSIGNED',{assigneeId:facility.id}],[accounts.facility.token,'IN_PROGRESS',{}],[accounts.facility.token,'RESOLVED',{}],[accounts.facility.token,'CLOSED',{}]]){const r=await req(token,`/maintenance/${ticket.id}/transition`,'POST',{status,...extra});assert.equal(r.status,200);}
+ const wrongOwner=await req(accounts.broker.token,`/properties/${property.id}/units`,'POST',{label:'NOPE',monthlyRent:1,listed:false});assert.equal(wrongOwner.status,404);
+ const radius=await req(null,'/listings?lat=12.9698&lon=77.7500&radiusKm=5');assert.equal(radius.status,200);assert.ok((await radius.json()).data.some(row=>row.property.title==='Incident Fixture'));
+ const areaReport=await req(accounts.owner.token,'/analytics/areas');assert.equal(areaReport.status,200);const areaData=await areaReport.json();assert.equal(areaData.data.source,'live-local-analytics');
+
+ // Refresh rotation reuse revokes the full family; logout invalidates a fresh family.
+ const refresh=async(cookie)=>fetch(base+'/refresh',{method:'POST',headers:{cookie}});
+ const rotated=await refresh(accounts.owner.cookie);assert.equal(rotated.status,200);const rotatedCookie=rotated.headers.getSetCookie?.()[0]?.split(';')[0];assert.ok(rotatedCookie);
+ assert.equal((await refresh(accounts.owner.cookie)).status,401);assert.equal((await refresh(rotatedCookie)).status,401);
+ const logoutLogin=await login('administrator');assert.equal((await fetch(base+'/logout',{method:'POST',headers:{cookie:logoutLogin.cookie}})).status,200);assert.equal((await refresh(logoutLogin.cookie)).status,401);
+
+ console.log(JSON.stringify({incidents:{overlap:{responses:overlapCodes,activeRows:activeCount},duplicateApplication:{successes:duplicate.filter(r=>r.ok).length,persisted:duplicateCount},paymentMismatch:{wrongStatus:wrong.status,paidAfterWrong:false,validReplayEvents:1},documentExposure:{tenantStatus:tenantDoc.status,unrelatedStatus:denied.status,privateCache:tenantDoc.headers.get('cache-control')},failedLease:{status:failure.status,leaseStatus:'PENDING_SIGNATURE',documents:0}},workflows:{renewal:renewal.status,depositBalance:7500,maintenance:'CLOSED'},features:{radiusSearch:radius.status,areaAnalytics:areaData.data.source},security:{foreignPropertyUnit:wrongOwner.status,refreshReuse:'family revoked',logout:'refresh revoked'},requestIds}));
+}finally{
+ if(property){
+  const ids=units.map(u=>u.id);await db.maintenance.deleteMany({where:{leaseId:{in:(await db.lease.findMany({where:{unitId:{in:ids}},select:{id:true}})).map(x=>x.id)}}});
+  const leases=await db.lease.findMany({where:{unitId:{in:ids},},select:{id:true}}),leaseIds=leases.map(x=>x.id);
+  await db.depositSettlement.deleteMany({where:{leaseId:{in:leaseIds}}});await db.paymentEvent.deleteMany({where:{invoiceId:{in:(await db.invoice.findMany({where:{leaseId:{in:leaseIds}},select:{id:true}})).map(x=>x.id)}}});await db.invoice.deleteMany({where:{leaseId:{in:leaseIds}}});await db.document.deleteMany({where:{leaseId:{in:leaseIds}}});await db.lease.deleteMany({where:{id:{in:leaseIds}}});await db.application.deleteMany({where:{unitId:{in:ids}}});await db.unit.deleteMany({where:{id:{in:ids}}});await db.property.delete({where:{id:property.id}});
+ }
+ if(originalProspectRole)await db.account.update({where:{email:'prospective@propertysphere.test'},data:{role:originalProspectRole}});
+ await db.$disconnect();
+}
