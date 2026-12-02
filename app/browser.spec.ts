@@ -49,7 +49,7 @@ test('public listing radius filter returns nearby inventory',async({page})=>{
  await page.getByText('Filter by distance').click();
  await page.getByLabel('Latitude').fill('12.9698');
  await page.getByRole('button',{name:'Search',exact:true}).click();
- await expect(page.getByRole('alert')).toContainText('Provide latitude, longitude and radius together.');
+ await expect(page.getByText('Provide latitude, longitude and radius together.',{exact:true})).toBeVisible();
  await page.getByLabel('Longitude').fill('77.7500');
  await page.getByLabel('Radius, km').fill('5');
  await page.getByRole('button',{name:'Search',exact:true}).click();

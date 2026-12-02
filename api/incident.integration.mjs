@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
 import {PrismaClient} from '@prisma/client';
+import {Queue} from 'bullmq';
 import {readdir} from 'node:fs/promises';
 
 const db=new PrismaClient(),base='http://127.0.0.1:4000/api/v1';
@@ -9,14 +10,31 @@ const today=new Date().toISOString().slice(0,10),end=new Date(Date.now()+35*8640
 async function login(role){const r=await fetch(base+'/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:role+'@propertysphere.test',password:'PropertySphereDemo1!'})});assert.equal(r.status,200,'login '+role);return {token:(await r.json()).data.token,cookie:r.headers.getSetCookie?.()[0]?.split(';')[0]||r.headers.get('set-cookie')?.split(';')[0]};}
 const req=async(token,path,method='GET',body)=>{const response=await fetch(base+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
 const paymentReq=async(body,signature)=>{const response=await fetch(base+'/webhooks/payment',{method:'POST',headers:{'content-type':'application/json','X-PropertySphere-Signature':signature},body:JSON.stringify(body)});const id=response.headers.get('x-request-id');if(id)requestIds.push(id);return response;};
-const accounts={};let property,adminProperty,units=[],rows={apps:[],leases:[],invoices:[],documents:[],maintenance:[]};
+const accounts={};let property,adminProperty,notificationQueue,units=[],rows={apps:[],leases:[],invoices:[],documents:[],maintenance:[]};
 try{
  for(const role of ['owner','broker','prospective','tenant','facility','administrator'])accounts[role]=await login(role);
  const ownerAccount=await db.account.findUnique({where:{email:'owner@propertysphere.test'}});
  const adminCreate=await req(accounts.administrator.token,'/properties','POST',{title:'Admin Property Fixture',area:'Test Zone',address:'Synthetic address',description:'Temporary admin workflow regression fixture',latitude:12.97,longitude:77.59,ownerId:ownerAccount.id});
- assert.equal(adminCreate.status,200,'administrator can create a property for a selected owner');adminProperty=(await adminCreate.json()).data;
+ assert.equal(adminCreate.status,200,'administrator can create a property for a selected owner');adminProperty=(await adminCreate.json()).data;assert.equal((await db.property.findUnique({where:{id:adminProperty.id}})).title,'Admin Property Fixture');
+ const adminUnitResponse=await req(accounts.administrator.token,`/properties/${adminProperty.id}/units`,'POST',{label:'API-UNIT',monthlyRent:32000,listed:true});assert.equal(adminUnitResponse.status,200);const adminUnit=(await adminUnitResponse.json()).data;assert.equal((await db.unit.findUnique({where:{id:adminUnit.id}})).listed,true);
  const owner=await db.account.findUnique({where:{email:'owner@propertysphere.test'}}),tenant=await db.account.findUnique({where:{email:'tenant@propertysphere.test'}}),prospect=await db.account.findUnique({where:{email:'prospective@propertysphere.test'}}),facility=await db.account.findUnique({where:{email:'facility@propertysphere.test'}});
  property=await db.property.create({data:{ownerId:owner.id,title:'Incident Fixture',area:'Test Area',address:'Local test only',description:'Incident test',latitude:12.9698,longitude:77.7500,units:{create:Array.from({length:5},(_,i)=>({label:'INC-'+i,monthlyRent:30000,listed:true}))},brokerId:null},include:{units:true}});units=property.units;
+
+ // Owner and applicant workflows use HTTP writes, then verify PostgreSQL records directly.
+ const visit=await req(accounts.prospective.token,'/interactions','POST',{unitId:units[4].id,kind:'VISIT',message:'Synthetic visit workflow',scheduled:new Date(Date.now()+86400000).toISOString()});assert.equal(visit.status,200);const visitRow=(await visit.json()).data;
+ assert.equal((await db.interaction.findUnique({where:{id:visitRow.id}})).kind,'VISIT');
+ const visitUpdate=await req(accounts.owner.token,`/interactions/${visitRow.id}/status`,'PATCH',{status:'SCHEDULED'});assert.equal(visitUpdate.status,200);assert.equal((await db.interaction.findUnique({where:{id:visitRow.id}})).status,'SCHEDULED');
+ const submitted=await req(accounts.prospective.token,'/applications','POST',{unitId:units[4].id});assert.equal(submitted.status,200);const application=(await submitted.json()).data;rows.apps.push(application);
+ assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'SUBMITTED');
+ const approved=await req(accounts.owner.token,`/applications/${application.id}/approve`,'POST',{start:today,end,deposit:50000});assert.equal(approved.status,200);const approvedLease=(await approved.json()).data;rows.leases.push(approvedLease);
+ assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'LEASE_PENDING');
+ const signed=await req(accounts.prospective.token,`/leases/${approvedLease.id}/simulate-signature`,'POST',{});assert.equal(signed.status,200);const signature=(await signed.json()).data;
+ assert.equal((await db.lease.findUnique({where:{id:approvedLease.id}})).status,'ACTIVE');assert.equal((await db.application.findUnique({where:{id:application.id}})).status,'APPROVED');
+ const generatedInvoices=await db.invoice.findMany({where:{leaseId:approvedLease.id},orderBy:{due:'asc'}});assert.equal(generatedInvoices.length,2);rows.invoices.push(...generatedInvoices);
+ const browserPayment=await req(signature.token,`/invoices/${generatedInvoices[0].id}/simulate-pay`,'POST',{});assert.equal(browserPayment.status,200);assert.equal((await db.invoice.findUnique({where:{id:generatedInvoices[0].id}})).paid,true);
+ notificationQueue=new Queue('propertysphere',{connection:{host:'redis'}});await notificationQueue.add('invoice-reminder',{invoiceId:generatedInvoices[1].id},{jobId:'incident-notification-'+randomUUID()});
+ let notification;for(let attempt=0;attempt<30&&!notification;attempt++){await new Promise(resolve=>setTimeout(resolve,250));notification=await db.audit.findFirst({where:{actorId:prospect.id,action:'notification.local-simulated.invoice-reminder',targetId:generatedInvoices[1].id}});}
+ assert.ok(notification,'worker persisted a rent reminder');const inbox=await req(signature.token,'/notifications');assert.equal(inbox.status,200);assert.ok((await inbox.json()).data.some(item=>item.targetId===generatedInvoices[1].id));
 
  // Incident 1: concurrent activation is protected by the PostgreSQL exclusion constraint.
  const overlapApps=await Promise.all([tenant,prospect].map(a=>db.application.create({data:{unitId:units[0].id,applicantId:a.id,status:'LEASE_PENDING'}})));rows.apps.push(...overlapApps);
@@ -70,16 +88,16 @@ try{
  assert.equal((await refresh(accounts.owner.cookie)).status,401);assert.equal((await refresh(rotatedCookie)).status,401);
  const logoutLogin=await login('administrator');assert.equal((await fetch(base+'/logout',{method:'POST',headers:{cookie:logoutLogin.cookie}})).status,200);assert.equal((await refresh(logoutLogin.cookie)).status,401);
 
- console.log(JSON.stringify({incidents:{overlap:{responses:overlapCodes,activeRows:activeCount},duplicateApplication:{successes:duplicate.filter(r=>r.ok).length,persisted:duplicateCount},paymentMismatch:{wrongStatus:wrong.status,paidAfterWrong:false,validReplayEvents:1},documentExposure:{tenantStatus:tenantDoc.status,unrelatedStatus:denied.status,privateCache:tenantDoc.headers.get('cache-control')},failedLease:{status:failure.status,leaseStatus:'PENDING_SIGNATURE',documents:0}},workflows:{renewal:renewal.status,depositBalance:7500,maintenance:'CLOSED'},features:{radiusSearch:radius.status,areaAnalytics:areaData.data.source},security:{foreignPropertyUnit:wrongOwner.status,refreshReuse:'family revoked',logout:'refresh revoked'},requestIds}));
+ console.log(JSON.stringify({incidents:{overlap:{responses:overlapCodes,activeRows:activeCount},duplicateApplication:{successes:duplicate.filter(r=>r.ok).length,persisted:duplicateCount},paymentMismatch:{wrongStatus:wrong.status,paidAfterWrong:false,validReplayEvents:1},documentExposure:{tenantStatus:tenantDoc.status,unrelatedStatus:denied.status,privateCache:tenantDoc.headers.get('cache-control')},failedLease:{status:failure.status,leaseStatus:'PENDING_SIGNATURE',documents:0}},workflows:{visit:visitUpdate.status,persistedInquiry:(await db.interaction.findUnique({where:{id:visitRow.id}})).status,applicationApproval:(await db.application.findUnique({where:{id:application.id}})).status,lease:(await db.lease.findUnique({where:{id:approvedLease.id}})).status,generatedInvoices:generatedInvoices.length,payment:(await db.invoice.findUnique({where:{id:generatedInvoices[0].id}})).paid,renewal:renewal.status,depositBalance:7500,maintenance:'CLOSED'},features:{radiusSearch:radius.status,areaAnalytics:areaData.data.source},security:{foreignPropertyUnit:wrongOwner.status,refreshReuse:'family revoked',logout:'refresh revoked'},requestIds}));
 }finally{
  if(property){
-  const ids=units.map(u=>u.id);await db.maintenance.deleteMany({where:{leaseId:{in:(await db.lease.findMany({where:{unitId:{in:ids}},select:{id:true}})).map(x=>x.id)}}});
+  const ids=units.map(u=>u.id);await db.interaction.deleteMany({where:{unitId:{in:ids}}});await db.maintenance.deleteMany({where:{leaseId:{in:(await db.lease.findMany({where:{unitId:{in:ids}},select:{id:true}})).map(x=>x.id)}}});
   const leases=await db.lease.findMany({where:{unitId:{in:ids},},select:{id:true}}),leaseIds=leases.map(x=>x.id);
   await db.depositSettlement.deleteMany({where:{leaseId:{in:leaseIds}}});await db.paymentEvent.deleteMany({where:{invoiceId:{in:(await db.invoice.findMany({where:{leaseId:{in:leaseIds}},select:{id:true}})).map(x=>x.id)}}});await db.invoice.deleteMany({where:{leaseId:{in:leaseIds}}});await db.document.deleteMany({where:{leaseId:{in:leaseIds}}});await db.lease.deleteMany({where:{id:{in:leaseIds}}});await db.application.deleteMany({where:{unitId:{in:ids}}});await db.unit.deleteMany({where:{id:{in:ids}}});await db.property.delete({where:{id:property.id}});
  }
- if(adminProperty)await db.property.delete({where:{id:adminProperty.id}});
+ if(adminProperty){await db.unit.deleteMany({where:{propertyId:adminProperty.id}});await db.property.delete({where:{id:adminProperty.id}});}
  // Signature activation promotes a prospective account. Restore the demo fixture's canonical role,
  // rather than a potentially already-mutated value from an earlier interrupted run.
  await db.account.updateMany({where:{email:'prospective@propertysphere.test'},data:{role:'prospective'}});
- await db.$disconnect();
+ await notificationQueue?.close();await db.$disconnect();
 }

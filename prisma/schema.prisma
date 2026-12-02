@@ -41,6 +41,7 @@ model Unit {
  listed Boolean @default(false)
  applications Application[]
  leases Lease[]
+ interactions Interaction[]
  @@unique([propertyId,label])
 }
 model Application {
@@ -95,6 +96,7 @@ model Invoice {
 model Interaction {
  id String @id @default(uuid())
  unitId String
+ unit Unit @relation(fields:[unitId], references:[id])
  requesterId String
  kind String
  message String
