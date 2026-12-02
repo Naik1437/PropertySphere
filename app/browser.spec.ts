@@ -1,9 +1,10 @@
 import {expect,test} from '@playwright/test';
+const appUrl=process.env.PS_BASE_URL||'http://localhost:3000';
 
 test('public search renders live seeded listings on desktop and mobile',async({page})=>{
  for(const width of [1280,390]){
   await page.setViewportSize({width,height:850});
-  await page.goto('http://localhost:3000');
+  await page.goto(appUrl);
   await page.getByLabel('Neighbourhood or property').fill('The Canopy');
   await page.getByRole('button',{name:'Search',exact:true}).click();
   await expect(page.getByRole('heading',{name:'The Canopy'})).toBeVisible();
@@ -23,7 +24,7 @@ test('all six role portals show their role-specific screens',async({page})=>{
   ['administrator','Operations console',['properties','interactions','applications','leases','maintenance','analytics']],
  ];
  for(const [role,title,tabs] of roles){
-  await page.goto('http://localhost:3000');
+  await page.goto(appUrl);
   await page.getByLabel('Email').fill(`${role}@propertysphere.test`);
   await page.getByLabel('Password').fill('PropertySphereDemo1!');
   await page.getByRole('button',{name:'Sign in'}).click();
@@ -43,10 +44,12 @@ test('all six role portals show their role-specific screens',async({page})=>{
 });
 
 test('public listing radius filter returns nearby inventory',async({page})=>{
- await page.goto('http://localhost:3000');
+ await page.goto(appUrl);
  await page.getByLabel('Neighbourhood or property').fill('');
  await page.getByText('Filter by distance').click();
  await page.getByLabel('Latitude').fill('12.9698');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('Provide latitude, longitude and radius together.');
  await page.getByLabel('Longitude').fill('77.7500');
  await page.getByLabel('Radius, km').fill('5');
  await page.getByRole('button',{name:'Search',exact:true}).click();
@@ -55,7 +58,7 @@ test('public listing radius filter returns nearby inventory',async({page})=>{
 
 test('tenant uploads and downloads a private lease document',async({page})=>{
  const filename='browser-e2e-'+Date.now()+'.txt';
- await page.goto('http://localhost:3000');
+ await page.goto(appUrl);
  await page.getByLabel('Email').fill('administrator@propertysphere.test');
  await page.getByLabel('Password').fill('PropertySphereDemo1!');
  const loginResponse=page.waitForResponse(response=>response.url().includes('/api/v1/login'));
@@ -71,4 +74,24 @@ test('tenant uploads and downloads a private lease document',async({page})=>{
  await expect(download).toBeVisible();
  const [file]=await Promise.all([page.waitForEvent('download'),download.click()]);
  expect(file.suggestedFilename()).toBe(filename);const stream=await file.createReadStream();let content='';for await(const chunk of stream)content+=chunk.toString();expect(content).toBe('Synthetic browser upload');
+});
+
+test('partial radius input is rejected before a new inventory request',async({page})=>{
+ let requests=0;page.on('request',request=>{if(request.url().includes('/api/v1/listings'))requests++;});
+ await page.goto(appUrl);await page.waitForTimeout(300);const before=requests;
+ await page.getByText('Filter by distance').click();await page.getByLabel('Latitude').fill('12.97');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.getByText('Provide latitude, longitude and radius together.')).toBeVisible();
+ expect(requests).toBe(before);
+});
+
+test('owner inquiry status button sends PATCH and refreshes the record',async({page})=>{
+ let status='OPEN';
+ await page.route('**/api/v1/login',route=>route.fulfill({json:{data:{role:'owner',token:'browser-test-token'}}}));
+ await page.route('**/api/v1/properties',route=>route.fulfill({json:{data:[]}}));
+ await page.route('**/api/v1/interactions',route=>route.fulfill({json:{data:[{id:'workflow-fixture',status,title:'Visit request'}]}}));
+ await page.route('**/api/v1/interactions/workflow-fixture/status',async route=>{expect(route.request().method()).toBe('PATCH');status=route.request().postDataJSON().status;await route.fulfill({json:{data:{id:'workflow-fixture',status}}});});
+ await page.goto(appUrl);await page.getByLabel('Email').fill('owner@propertysphere.test');await page.getByLabel('Password').fill('demo');await page.getByRole('button',{name:'Sign in'}).click();
+ await page.getByRole('navigation').getByRole('button',{name:'interactions',exact:true}).click();await page.getByRole('button',{name:'contacted'}).click();
+ await expect(page.locator('p.eyebrow').filter({hasText:'CONTACTED'}).first()).toBeVisible();await expect(page.getByRole('status').filter({hasText:'Saved successfully'})).toBeVisible();
 });

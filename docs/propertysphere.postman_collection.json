@@ -408,6 +408,19 @@
           }
         }
       }
+    },
+    {
+      "name": "GET /notifications",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/notifications",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
     }
   ]
 }
