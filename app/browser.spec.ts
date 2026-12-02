@@ -4,11 +4,40 @@ test('public search renders live seeded listings on desktop and mobile',async({p
  for(const width of [1280,390]){
   await page.setViewportSize({width,height:850});
   await page.goto('http://localhost:3000');
-  await page.getByLabel('Neighbourhood or property').fill('Indiranagar');
+  await page.getByLabel('Neighbourhood or property').fill('The Canopy');
   await page.getByRole('button',{name:'Search',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Elm Court'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'The Canopy'})).toBeVisible();
   await page.getByRole('button',{name:'View home'}).click();
   await expect(page.getByRole('link',{name:'View on OpenStreetMap'})).toBeVisible();
   await page.screenshot({path:'test-results/listings-'+width+'.png',fullPage:true});
+ }
+});
+
+test('all six role portals show their role-specific screens',async({page})=>{
+ const roles:[string,string,string[]][]=[
+  ['owner','Owner portfolio',['properties','interactions','applications','leases','analytics']],
+  ['broker','Broker workspace',['properties','interactions','applications','leases']],
+  ['prospective','Find your next home',['listings','applications','leases']],
+  ['tenant','Tenant workspace',['leases','maintenance','invoices','listings']],
+  ['facility','Facilities desk',['maintenance']],
+  ['administrator','Operations console',['properties','interactions','applications','leases','maintenance','analytics']],
+ ];
+ for(const [role,title,tabs] of roles){
+  await page.goto('http://localhost:3000');
+  await page.getByLabel('Email').fill(`${role}@propertysphere.test`);
+  await page.getByLabel('Password').fill('PropertySphereDemo1!');
+  await page.getByRole('button',{name:'Sign in'}).click();
+  await expect(page.getByRole('heading',{name:title})).toBeVisible();
+  for(const tab of tabs){
+   const control=page.getByRole('navigation').getByRole('button',{name:tab,exact:true});
+   await expect(control).toBeVisible();
+   await control.click();
+   await expect(page.getByRole('heading',{name:tab==='listings'?'Available homes':tab,exact:true})).toBeVisible();
+   if(tab==='properties') await expect(page.getByRole('button',{name:'Create property'})).toBeVisible();
+   if(tab==='applications') await expect(page.getByRole('heading',{name:'applications',exact:true})).toBeVisible();
+   if(tab==='leases') await expect(page.getByRole('heading',{name:'leases',exact:true})).toBeVisible();
+   if(tab==='maintenance') await expect(page.getByRole('heading',{name:'maintenance',exact:true})).toBeVisible();
+   if(tab==='invoices') await expect(page.getByRole('heading',{name:'invoices',exact:true})).toBeVisible();
+  }
  }
 });
