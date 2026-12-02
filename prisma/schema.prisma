@@ -50,7 +50,7 @@ model Application {
  applicantId String
  status String @default("SUBMITTED")
  lease Lease?
- @@unique([unitId,applicantId])
+ @@index([unitId,applicantId])
 }
 model Lease {
  id String @id @default(uuid())
@@ -65,7 +65,22 @@ model Lease {
  deposit Int
  status String @default("PENDING_SIGNATURE")
  invoices Invoice[]
+ settlements DepositSettlement[]
  @@index([tenantId])
+}
+model DepositSettlement {
+ id String @id @default(uuid())
+ leaseId String
+ lease Lease @relation(fields:[leaseId], references:[id])
+ amount Int
+ note String
+ actorId String
+ created DateTime @default(now())
+ @@index([leaseId])
+}
+model JobReceipt {
+ jobId String @id
+ completed DateTime @default(now())
 }
 model Invoice {
  id String @id @default(uuid())

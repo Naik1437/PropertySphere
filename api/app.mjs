@@ -4,7 +4,9 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import cookieParser from 'cookie-parser';
 import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import {rentDates,transitions} from './domain.mjs';
@@ -13,7 +15,7 @@ const db = new PrismaClient();
 const secret = process.env.JWT_SECRET;
 if (!secret || secret.length < 32) throw new Error('Configure JWT_SECRET with at least 32 characters');
 export const app = express();
-app.use(helmet(),express.json({limit:'32kb'}));
+app.use(helmet(),express.json({limit:'32kb'}),cookieParser());
 app.use((req,res,next)=>{
  req.requestId=randomUUID();
  res.set('X-Request-Id',req.requestId);
@@ -44,8 +46,29 @@ api.post('/login',rateLimit({windowMs:60000,limit:15}),async(req,res)=>{
  const input=z.object({email:z.email(),password:z.string().min(1).max(72)}).parse(req.body);
  const account=await db.account.findUnique({where:{email:input.email.toLowerCase()}});
  if(!account||!await bcrypt.compare(input.password,account.password))throw fail(401,'Invalid email or password');
+ const refresh=randomBytes(48).toString('base64url');
+ await db.session.create({data:{digest:createHash('sha256').update(refresh).digest('hex'),accountId:account.id,family:randomUUID(),expires:new Date(Date.now()+30*86400000)}});
+ res.cookie('ps_refresh',refresh,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',path:'/api/v1',maxAge:30*86400000});
  send(res,{role:account.role,token:jwt.sign({role:account.role},secret,{subject:account.id,expiresIn:'15m'})});
 });
+api.post('/refresh',async(req,res)=>{
+ const token=req.cookies?.ps_refresh;
+ if(!token)throw fail(401,'Sign in to continue');
+ const digest=createHash('sha256').update(token).digest('hex');
+ const result=await db.$transaction(async tx=>{
+  const session=await tx.session.findUnique({where:{digest}});
+  if(!session||session.expires<=new Date()||session.used){if(session)await tx.session.updateMany({where:{family:session.family},data:{expires:new Date(0)}});throw fail(401,'Refresh session expired');}
+  const claimed=await tx.session.updateMany({where:{digest,used:false},data:{used:true}});
+  if(!claimed.count)throw fail(401,'Refresh session already used');
+  const refresh=randomBytes(48).toString('base64url');
+  const account=await tx.account.findUnique({where:{id:session.accountId}});
+  await tx.session.create({data:{digest:createHash('sha256').update(refresh).digest('hex'),accountId:session.accountId,family:session.family,expires:new Date(Date.now()+30*86400000)}});
+  return {refresh,account};
+ });
+ res.cookie('ps_refresh',result.refresh,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',path:'/api/v1',maxAge:30*86400000});
+ send(res,{role:result.account.role,token:jwt.sign({role:result.account.role},secret,{subject:result.account.id,expiresIn:'15m'})});
+});
+api.post('/logout',async(req,res)=>{const token=req.cookies?.ps_refresh;if(token)await db.session.updateMany({where:{digest:createHash('sha256').update(token).digest('hex')},data:{expires:new Date(0)}});res.clearCookie('ps_refresh',{path:'/api/v1'});send(res,{status:'signed-out'});});
 api.get('/listings',async(req,res)=>{
  const {q,page,max}=z.object({q:z.string().max(100).optional(),page:pageSchema,max:z.coerce.number().int().positive().optional()}).parse(req.query);
  const now=new Date();
@@ -98,7 +121,7 @@ api.post('/applications/:id/approve',async(req,res)=>{
  send(res,await db.$transaction(async tx=>{
   const application=await tx.application.findUnique({where:{id},include:{unit:{include:unitJoin}}});
   if(!application||!manage(req.user,application.unit.property))throw fail(404,'Application unavailable');
-  const change=await tx.application.updateMany({where:{id,status:'SUBMITTED'},data:{status:'APPROVED'}});
+  const change=await tx.application.updateMany({where:{id,status:'SUBMITTED'},data:{status:'LEASE_PENDING'}});
   if(!change.count)throw fail(409,'Application already decided');
   const lease=await tx.lease.create({data:{unitId:application.unitId,applicationId:id,tenantId:application.applicantId,start,end,deposit:dates.deposit,monthlyRent:application.unit.monthlyRent}});
   await audit(tx,req.user.sub,'application.approved',id);
@@ -111,6 +134,11 @@ api.get('/leases',async(req,res)=>{
  if(!scope)throw fail(403,'Leases unavailable');
  send(res,await db.lease.findMany({where:scope,include:{...leaseJoin,invoices:true},take:50,orderBy:{id:'asc'}}));
 });
+api.post('/leases/:id/renew',async(req,res)=>{
+ const id=uid.parse(req.params.id),dates=z.object({start:z.iso.date(),end:z.iso.date()}).parse(req.body);
+ const start=new Date(dates.start),end=new Date(dates.end);if(end<=start)throw fail(400,'Invalid lease period');
+ send(res,await db.$transaction(async tx=>{const old=await tx.lease.findUnique({where:{id}});if(!old||old.tenantId!==req.user.sub||old.status!=='ACTIVE')throw fail(404,'Active lease unavailable');if(start<old.end)throw fail(400,'Renewal must start on or after the current lease end');const application=await tx.application.create({data:{unitId:old.unitId,applicantId:req.user.sub,status:'LEASE_PENDING'}});const lease=await tx.lease.create({data:{unitId:old.unitId,applicationId:application.id,tenantId:old.tenantId,start,end,deposit:old.deposit,monthlyRent:old.monthlyRent}});await audit(tx,req.user.sub,'lease.renewal-requested',lease.id);return lease;}));
+});
 api.post('/leases/:id/simulate-signature',async(req,res)=>{
  if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');
  const id=uid.parse(req.params.id);
@@ -121,10 +149,16 @@ api.post('/leases/:id/simulate-signature',async(req,res)=>{
   if(!change.count)throw fail(409,'Lease already completed');
   await tx.invoice.createMany({data:rentDates(lease.start,lease.end).map(due=>({leaseId:id,due,amount:lease.monthlyRent}))});
   await tx.document.create({data:{leaseId:id,name:'sandbox-contract.txt',content:Buffer.from('Simulated contract for lease '+id)}});
+  if(lease.applicationId)await tx.application.update({where:{id:lease.applicationId},data:{status:'APPROVED'}});
   await audit(tx,req.user.sub,'lease.sandbox-activated',id);
   return {id,status:'ACTIVE'};
  }));
 });
+api.post('/leases/:id/deposit/settle',auth,async(req,res)=>{
+ requireRole(req,'owner','administrator');const id=uid.parse(req.params.id),input=z.object({amount:z.number().int().min(0),note:text}).parse(req.body);
+ send(res,await db.$transaction(async tx=>{const lease=await tx.lease.findUnique({where:{id},include:leaseJoin});if(!lease||!manage(req.user,lease.unit.property))throw fail(404,'Lease unavailable');const current=await tx.depositSettlement.aggregate({where:{leaseId:id},_sum:{amount:true}});const settled=current._sum.amount||0;if(settled+input.amount>lease.deposit)throw fail(400,'Settlement exceeds deposit balance');const row=await tx.depositSettlement.create({data:{leaseId:id,amount:input.amount,note,actorId:req.user.sub}});await audit(tx,req.user.sub,'deposit.settled',id);return {settled:settled+row.amount,balance:lease.deposit-settled-row.amount};}));
+});
+api.get('/invoices',async(req,res)=>{const scope=req.user.role==='administrator'?{}:req.user.role==='tenant'?{lease:{tenantId:req.user.sub}}:{lease:{unit:{property:{ownerId:req.user.sub}}}};send(res,await db.invoice.findMany({where:scope,take:100,orderBy:{due:'asc'}}));});
 api.get('/leases/:id/documents',async(req,res)=>{
  const id=uid.parse(req.params.id);
  const lease=await db.lease.findUnique({where:{id},include:leaseJoin});
