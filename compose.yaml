@@ -1,0 +1,60 @@
+name: propertysphere
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: propertysphere
+      POSTGRES_USER: propertysphere
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U propertysphere -d propertysphere]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    command: sh -c "npm run migrate && npm run api"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PAYMENT_SIMULATION_SECRET: ${PAYMENT_SIMULATION_SECRET:-}
+      ENABLE_SIMULATIONS: ${ENABLE_SIMULATIONS:-false}
+    networks: [application, data]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:4000/api/v1/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 15
+  ui:
+    build: .
+    command: sh -c "npm run build && npm exec -- next start -H 0.0.0.0"
+    environment:
+      API_ORIGIN: http://api:4000
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [application]
+    depends_on:
+      api:
+        condition: service_healthy
+  analytics:
+    build: ./analytics
+    networks: [application]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+networks:
+  application:
+  data:
+    internal: true
+volumes:
+  database:
+
+

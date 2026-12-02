@@ -1,0 +1,231 @@
+{
+  "info": {
+    "name": "PropertySphere",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api/v1"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "GET /health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health",
+        "header": []
+      }
+    },
+    {
+      "name": "GET /ready",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/ready",
+        "header": []
+      }
+    },
+    {
+      "name": "POST /login",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/login",
+        "header": []
+      }
+    },
+    {
+      "name": "GET /listings",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/listings",
+        "header": []
+      }
+    },
+    {
+      "name": "GET /me",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/me",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /interactions",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interactions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /interactions",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/interactions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /applications",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/applications",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /applications",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/applications",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /applications/{id}/approve",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/applications/{{id}}/approve",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /leases",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/leases",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /leases/{id}/simulate-signature",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/leases/{{id}}/simulate-signature",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /leases/{id}/documents",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/leases/{{id}}/documents",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /documents/{id}",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/documents/{{id}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GET /maintenance",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/maintenance",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /maintenance",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/maintenance",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /maintenance/{id}/transition",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/maintenance/{{id}}/transition",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "POST /webhooks/payment",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/webhooks/payment",
+        "header": []
+      }
+    }
+  ]
+}

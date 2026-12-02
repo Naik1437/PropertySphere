@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.env
+.npm-cache
+evidence
+*.docx
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+MASTER_EXECUTION_DIRECTIVE*.md
+assessment-source.txt

@@ -1,0 +1,119 @@
+generator client {
+ provider = "prisma-client-js"
+}
+datasource db {
+ provider = "postgresql"
+ url = env("DATABASE_URL")
+}
+model Account {
+ id String @id @default(uuid())
+ email String @unique
+ password String
+ role String
+}
+model Session {
+ digest String @id
+ accountId String
+ family String
+ expires DateTime
+ used Boolean @default(false)
+ @@index([family])
+}
+model Property {
+ id String @id @default(uuid())
+ ownerId String
+ brokerId String?
+ title String
+ area String
+ address String
+ description String
+ latitude Float
+ longitude Float
+ units Unit[]
+ @@index([area])
+}
+model Unit {
+ id String @id @default(uuid())
+ propertyId String
+ property Property @relation(fields:[propertyId], references:[id])
+ label String
+ monthlyRent Int
+ listed Boolean @default(false)
+ applications Application[]
+ leases Lease[]
+ @@unique([propertyId,label])
+}
+model Application {
+ id String @id @default(uuid())
+ unitId String
+ unit Unit @relation(fields:[unitId], references:[id])
+ applicantId String
+ status String @default("SUBMITTED")
+ lease Lease?
+ @@unique([unitId,applicantId])
+}
+model Lease {
+ id String @id @default(uuid())
+ unitId String
+ unit Unit @relation(fields:[unitId], references:[id])
+ applicationId String? @unique
+ application Application? @relation(fields:[applicationId], references:[id])
+ tenantId String
+ start DateTime @db.Date
+ end DateTime @db.Date
+ monthlyRent Int
+ deposit Int
+ status String @default("PENDING_SIGNATURE")
+ invoices Invoice[]
+ @@index([tenantId])
+}
+model Invoice {
+ id String @id @default(uuid())
+ leaseId String
+ lease Lease @relation(fields:[leaseId], references:[id])
+ due DateTime @db.Date
+ amount Int
+ paid Boolean @default(false)
+ @@unique([leaseId,due])
+}
+model Interaction {
+ id String @id @default(uuid())
+ unitId String
+ requesterId String
+ kind String
+ message String
+ scheduled DateTime?
+ status String @default("OPEN")
+ @@index([unitId])
+}
+model Maintenance {
+ id String @id @default(uuid())
+ leaseId String
+ requesterId String
+ assigneeId String?
+ title String
+ description String
+ status String @default("OPEN")
+ cost Int @default(0)
+ @@index([leaseId])
+}
+model Document {
+ id String @id @default(uuid())
+ leaseId String
+ name String
+ content Bytes
+ @@index([leaseId])
+}
+model PaymentEvent {
+ id String @id
+ invoiceId String
+ amount Int
+}
+model Audit {
+ id String @id @default(uuid())
+ actorId String
+ action String
+ targetId String
+ created DateTime @default(now())
+ @@index([targetId])
+}

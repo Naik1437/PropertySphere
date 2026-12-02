@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root{color:#182c24;background:#f7f7ef;font-family:system-ui,sans-serif}
+body{margin:0}
+.shell{width:min(1120px,calc(100% - 36px));margin:auto}
+header{background:white;border-bottom:1px solid #e0e7dc}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:72px;flex-wrap:wrap}
+.brand{font-weight:800;letter-spacing:-.04em;font-size:22px}
+.brand span{color:#26745a;font-size:27px}
+nav{display:flex;flex-wrap:wrap;gap:4px}
+nav button{text-transform:capitalize;background:transparent;color:inherit}
+nav button[aria-current]{background:#e0f0e1}
+.hero{margin:28px 0;padding:clamp(26px,6vw,74px);border-radius:26px;background:radial-gradient(ellipse at top right,#38664e,#102c23 75%);color:#f4f7de}
+h1,h2,h3{font-family:Georgia,serif;font-weight:500;line-height:1.08}
+h1{font-size:clamp(40px,7vw,86px);letter-spacing:-.06em;margin:12px 0}
+h2{font-size:34px;margin:26px 0 16px}
+h3{font-size:25px;margin:8px 0}
+.eyebrow{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px}
+article,.panel,.search{border:1px solid #dbe4d7;border-radius:17px;background:#fff;overflow:hidden}
+.panel,.search,.card-body{padding:20px}
+.listing-art{height:130px;display:grid;place-items:center;background:#dce9d8;color:#315b47;font-size:66px}
+button,.outline{border-radius:9px;padding:9px 14px;background:#245c46;color:#fff;font-weight:700}
+button:disabled{opacity:.45}
+.outline{background:#e6efe5;color:#173c2d}
+input,textarea{display:block;border:1px solid #b5c4b7;border-radius:8px;padding:8px;width:100%;color:#182c24}
+label{display:block;margin-bottom:8px;font-weight:650}
+.search div,.pagination{display:flex;align-items:center;gap:10px}
+.pagination,.sign,footer{margin-top:22px;margin-bottom:22px}
+.sign{max-width:440px}
+a{color:#215640;text-decoration:underline}
+.panel button,.card-body button{margin-top:9px}
+[role=alert]{color:#9a271c}
+:focus-visible{outline:3px solid #9a6300;outline-offset:3px}

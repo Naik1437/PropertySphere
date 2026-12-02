@@ -1,0 +1,22 @@
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+let app;
+beforeAll(async()=>{
+ process.env.JWT_SECRET ||= 'test-only-propertysphere-key-1234567890';
+ ({app}=await import('./app.mjs'));
+});
+
+describe('API boundary',()=>{
+ it('responds to process health with a request id',async()=>{
+  const response=await request(app).get('/api/v1/health').expect(200);
+  expect(response.body.data.status).toBe('ok');
+  expect(response.headers['x-request-id']).toBeTruthy();
+ });
+ it('requires a bearer token before reading a private document',async()=>{
+  await request(app).get('/api/v1/documents/00000000-0000-4000-8000-000000000001').expect(401);
+ });
+ it('rejects malformed login input before querying PostgreSQL',async()=>{
+  await request(app).post('/api/v1/login').send({email:'invalid'}).expect(400);
+ });
+});
