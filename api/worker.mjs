@@ -10,10 +10,10 @@ const worker=new Worker('propertysphere',async job=>{
  const jobId=String(job.id||createHash('sha256').update(JSON.stringify(job.data)).digest('hex'));
  const receipt=await db.jobReceipt.findUnique({where:{jobId}});if(receipt)return {duplicate:true};
  if(job.name==='invoice-reminder'){
-  const invoice=await db.invoice.findUnique({where:{id:job.data.invoiceId}});
+  const invoice=await db.invoice.findUnique({where:{id:job.data.invoiceId},include:{lease:true}});
   if(!invoice||invoice.paid)return {skipped:true};
-  await db.$transaction(async tx=>{await tx.jobReceipt.create({data:{jobId}});await tx.audit.create({data:{actorId:'system',action:'invoice.reminder-queued',targetId:invoice.id}});});
-  return {invoiceId:invoice.id};
+  await db.$transaction(async tx=>{await tx.jobReceipt.create({data:{jobId}});await tx.audit.create({data:{actorId:invoice.lease.tenantId,action:'notification.local-simulated.invoice-reminder',targetId:invoice.id}});});
+  return {invoiceId:invoice.id,delivery:'local-simulator'};
  }
  throw new Error('Unsupported job');
 },{connection,concurrency:4});

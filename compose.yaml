@@ -34,6 +34,7 @@ services:
       ENABLE_SIMULATIONS: ${ENABLE_SIMULATIONS:-false}
       REDIS_URL: redis://redis:6379
     networks: [application, data]
+    volumes: [private-files:/workspace/private-data]
     depends_on:
       redis:
         condition: service_healthy
@@ -82,5 +83,6 @@ networks:
 volumes:
   database:
   redis-data:
+  private-files:
 
 

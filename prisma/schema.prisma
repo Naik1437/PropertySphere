@@ -66,6 +66,7 @@ model Lease {
  status String @default("PENDING_SIGNATURE")
  invoices Invoice[]
  settlements DepositSettlement[]
+ maintenance Maintenance[]
  @@index([tenantId])
 }
 model DepositSettlement {
@@ -104,6 +105,7 @@ model Interaction {
 model Maintenance {
  id String @id @default(uuid())
  leaseId String
+ lease Lease @relation(fields:[leaseId], references:[id])
  requesterId String
  assigneeId String?
  title String
@@ -116,7 +118,8 @@ model Document {
  id String @id @default(uuid())
  leaseId String
  name String
- content Bytes
+ content Bytes?
+ storageKey String? @unique
  @@index([leaseId])
 }
 model PaymentEvent {

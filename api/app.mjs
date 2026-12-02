@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import {rentDates,transitions} from './domain.mjs';
+import {putPrivateObject,getPrivateObject} from './storage.mjs';
 
 const db = new PrismaClient();
 const secret = process.env.JWT_SECRET;
@@ -96,6 +97,29 @@ api.get('/interactions',async(req,res)=>{
  send(res,await db.interaction.findMany({where:scope,take:50,orderBy:{id:'asc'}}));
 });
 api.get('/me',(req,res)=>send(res,{id:req.user.sub,role:req.user.role}));
+api.get('/analytics/portfolio',async(req,res)=>{
+ if(!['owner','administrator'].includes(req.user.role))throw fail(403,'Analytics unavailable for this role');
+ const propertyScope=req.user.role==='owner'?{ownerId:req.user.sub}:{};
+ const [units,leases,maintenance,invoices]=await Promise.all([
+  db.unit.findMany({where:{property:propertyScope},select:{id:true}}),
+  db.lease.findMany({where:{status:'ACTIVE',unit:{property:propertyScope}},select:{monthlyRent:true}}),
+  db.maintenance.aggregate({where:{lease:{unit:{property:propertyScope}}},_sum:{cost:true}}),
+  db.invoice.findMany({where:{paid:false,lease:{unit:{property:propertyScope}}},select:{due:true,amount:true}})
+ ]);
+ const body={total_units:units.length,occupied_units:leases.length,monthly_contract_rent:leases.reduce((sum,row)=>sum+row.monthlyRent,0),annual_maintenance_cost:maintenance._sum.cost||0,portfolio_value:Math.max(1,Math.round(leases.reduce((sum,row)=>sum+row.monthlyRent,0)*12/0.06)),cap_rate:0.06,as_of:new Date().toISOString().slice(0,10),unpaid_invoices:invoices.map(row=>[row.due.toISOString().slice(0,10),row.amount])};
+ const origin=process.env.ANALYTICS_ORIGIN||'http://analytics:8000';
+ try{const response=await fetch(origin+'/v1/portfolio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(4000)});if(!response.ok)throw new Error('Analytics service returned '+response.status);send(res,{...await response.json(),source:'live-local-analytics',asOf:body.as_of});}
+ catch(error){throw Object.assign(fail(503,'Analytics service unavailable'),{cause:error});}
+});
+api.post('/properties',async(req,res)=>{
+ requireRole(req,'owner','broker');const input=z.object({title:text,area:text,address:text,description:text,latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),ownerId:uid.optional()}).parse(req.body);
+ if(req.user.role==='broker'&&!input.ownerId)throw fail(400,'Broker must identify the property owner');
+ const ownerId=req.user.role==='owner'?req.user.sub:input.ownerId;if(!await db.account.findFirst({where:{id:ownerId,role:'owner'}}))throw fail(400,'Select a valid property owner');
+ const {ownerId:ignored,...property}=input;send(res,await db.property.create({data:{...property,ownerId,brokerId:req.user.role==='broker'?req.user.sub:undefined}}));
+});
+api.get('/properties',async(req,res)=>{requireRole(req,'owner','broker','administrator');send(res,await db.property.findMany({where:req.user.role==='owner'?{ownerId:req.user.sub}:req.user.role==='broker'?{brokerId:req.user.sub}:{},include:{units:true},take:100,orderBy:{title:'asc'}}));});
+api.post('/properties/:id/units',async(req,res)=>{const id=uid.parse(req.params.id),input=z.object({label:text,monthlyRent:z.number().int().positive(),listed:z.boolean().default(false)}).parse(req.body);const property=await db.property.findUnique({where:{id}});if(!property||!manage(req.user,property))throw fail(404,'Property unavailable');send(res,await db.unit.create({data:{...input,propertyId:id}}));});
+api.patch('/interactions/:id/status',async(req,res)=>{requireRole(req,'owner','broker','administrator');const id=uid.parse(req.params.id),status=z.enum(['OPEN','CONTACTED','SCHEDULED','COMPLETED','CANCELLED']).parse(req.body.status);const row=await db.interaction.findUnique({where:{id},include:{unit:{include:unitJoin}}});if(!row||!manage(req.user,row.unit.property))throw fail(404,'Inquiry unavailable');send(res,await db.interaction.update({where:{id},data:{status}}));});
 api.post('/applications',async(req,res)=>{
  requireRole(req,'prospective','tenant');
  const {unitId}=z.object({unitId:uid}).parse(req.body);
@@ -148,10 +172,14 @@ api.post('/leases/:id/simulate-signature',async(req,res)=>{
   const change=await tx.lease.updateMany({where:{id,status:'PENDING_SIGNATURE'},data:{status:'ACTIVE'}});
   if(!change.count)throw fail(409,'Lease already completed');
   await tx.invoice.createMany({data:rentDates(lease.start,lease.end).map(due=>({leaseId:id,due,amount:lease.monthlyRent}))});
-  await tx.document.create({data:{leaseId:id,name:'sandbox-contract.txt',content:Buffer.from('Simulated contract for lease '+id)}});
+  const content=Buffer.from('Simulated contract for lease '+id),storageKey=await putPrivateObject(content);
+  await tx.document.create({data:{leaseId:id,name:'sandbox-contract.txt',storageKey}});
   if(lease.applicationId)await tx.application.update({where:{id:lease.applicationId},data:{status:'APPROVED'}});
+  const account=await tx.account.findUnique({where:{id:req.user.sub}});
+  const role=account.role==='prospective'?'tenant':account.role;
+  if(role!==account.role)await tx.account.update({where:{id:account.id},data:{role}});
   await audit(tx,req.user.sub,'lease.sandbox-activated',id);
-  return {id,status:'ACTIVE'};
+  return {id,status:'ACTIVE',role,token:jwt.sign({role},secret,{subject:req.user.sub,expiresIn:'15m'})};
  }));
 });
 api.post('/leases/:id/deposit/settle',auth,async(req,res)=>{
@@ -159,6 +187,7 @@ api.post('/leases/:id/deposit/settle',auth,async(req,res)=>{
  send(res,await db.$transaction(async tx=>{const lease=await tx.lease.findUnique({where:{id},include:leaseJoin});if(!lease||!manage(req.user,lease.unit.property))throw fail(404,'Lease unavailable');const current=await tx.depositSettlement.aggregate({where:{leaseId:id},_sum:{amount:true}});const settled=current._sum.amount||0;if(settled+input.amount>lease.deposit)throw fail(400,'Settlement exceeds deposit balance');const row=await tx.depositSettlement.create({data:{leaseId:id,amount:input.amount,note,actorId:req.user.sub}});await audit(tx,req.user.sub,'deposit.settled',id);return {settled:settled+row.amount,balance:lease.deposit-settled-row.amount};}));
 });
 api.get('/invoices',async(req,res)=>{const scope=req.user.role==='administrator'?{}:req.user.role==='tenant'?{lease:{tenantId:req.user.sub}}:{lease:{unit:{property:{ownerId:req.user.sub}}}};send(res,await db.invoice.findMany({where:scope,take:100,orderBy:{due:'asc'}}));});
+api.post('/invoices/:id/simulate-pay',async(req,res)=>{if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');requireRole(req,'tenant');const id=uid.parse(req.params.id);send(res,await db.$transaction(async tx=>{const invoice=await tx.invoice.findUnique({where:{id},include:{lease:true}});if(!invoice||invoice.lease.tenantId!==req.user.sub)throw fail(404,'Invoice unavailable');if(invoice.paid)return {id,paid:true,duplicate:true};const eventId=randomUUID();await tx.paymentEvent.create({data:{id:eventId,invoiceId:id,amount:invoice.amount}});const changed=await tx.invoice.updateMany({where:{id,paid:false},data:{paid:true}});if(changed.count)await audit(tx,req.user.sub,'invoice.sandbox-paid',id);return {id,paid:true};}));});
 api.get('/leases/:id/documents',async(req,res)=>{
  const id=uid.parse(req.params.id);
  const lease=await db.lease.findUnique({where:{id},include:leaseJoin});
@@ -169,7 +198,8 @@ api.get('/documents/:id',async(req,res)=>{
  const document=await db.document.findUnique({where:{id:uid.parse(req.params.id)}});
  const lease=document&&await db.lease.findUnique({where:{id:document.leaseId},include:leaseJoin});
  if(!lease||!leaseAccess(req.user,lease))throw fail(404,'Document unavailable');
- res.set('Cache-Control','private, no-store').attachment(document.name).send(Buffer.from(document.content));
+ const bytes=document.storageKey?await getPrivateObject(document.storageKey):Buffer.from(document.content||'');
+ res.set('Cache-Control','private, no-store').attachment(document.name).send(bytes);
 });
 api.post('/maintenance',async(req,res)=>{
  const input=z.object({leaseId:uid,title:text,description:text}).parse(req.body);
