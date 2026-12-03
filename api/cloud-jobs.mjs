@@ -11,18 +11,36 @@ export function mountCloudJobs(api, db) {
       return res.sendStatus(401);
     }
     res.set('Cache-Control', 'no-store');
-    const redis = await fetch(process.env.KV_REST_API_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(['SET', 'propertysphere:reminders:lock', '1', 'NX', 'EX', 300]),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!redis.ok) return res.sendStatus(503);
+    const endpoint = process.env.KV_REST_API_URL?.trim().replace(/^['"]|['"]$/g, '');
+    const token = process.env.KV_REST_API_TOKEN?.trim().replace(/^['"]|['"]$/g, '');
+    const redisUnavailable = (reason) => res.status(503).json({ error: reason });
+    if (!token || !/^[!-~]+$/.test(token)) return redisUnavailable('redis_token_invalid');
+    let url;
+    try {
+      url = new URL(endpoint);
+      if (url.protocol !== 'https:' || !url.hostname.endsWith('.upstash.io') || url.username || url.password) {
+        return redisUnavailable('redis_endpoint_invalid');
+      }
+    } catch {
+      return redisUnavailable('redis_endpoint_invalid');
+    }
+    let redis;
+    try {
+      redis = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['SET', 'propertysphere:reminders:lock', '1', 'NX', 'EX', 300]),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      return redisUnavailable('redis_connection_failed');
+    }
+    if (!redis.ok) return redisUnavailable(`redis_http_${redis.status}`);
     const { result, error } = await redis.json();
-    if (error) return res.sendStatus(503);
+    if (error) return redisUnavailable('redis_command_failed');
     if (result !== 'OK') return res.json({ processed: 0 });
 
     const candidates = await db.$queryRaw`
