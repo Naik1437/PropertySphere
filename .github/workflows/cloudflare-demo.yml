@@ -1,0 +1,103 @@
+name: Cloudflare Demo Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      deployment_id:
+        description: Existing cloudflare-demo gateway deployment ID
+        required: true
+        default: '8245918625'
+        type: string
+
+permissions:
+  deployments: write
+
+concurrency:
+  group: cloudflare-demo-${{ inputs.deployment_id }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify existing Quick Tunnel
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+      DEPLOYMENTS_API: repos/${{ github.repository }}/deployments
+    steps:
+      - name: Resolve the registered public URL
+        id: deployment
+        shell: bash
+        run: |
+          [[ "$DEPLOYMENT_ID" =~ ^[0-9]+$ ]]
+          gh api "$DEPLOYMENTS_API/$DEPLOYMENT_ID" |
+            jq -e '.environment == "cloudflare-demo" and .task == "deploy:public-demo-gateway"' >/dev/null
+          url=$(gh api "$DEPLOYMENTS_API/$DEPLOYMENT_ID/statuses" |
+            jq -er '[.[] | .environment_url | select(. != null and . != "")][0]')
+          [[ "$url" =~ ^https://[a-z0-9-]+[.]trycloudflare[.]com/?$ ]]
+          echo "url=${url%/}/" >> "$GITHUB_OUTPUT"
+
+      - name: Check the public frontend and backend readiness
+        id: verify
+        shell: bash
+        env:
+          PUBLIC_URL: ${{ steps.deployment.outputs.url }}
+        run: |
+          frontend_code=$(curl --silent --show-error --max-time 15 --proto '=https' \
+            --output "$RUNNER_TEMP/demo-frontend.html" --write-out '%{http_code}' "$PUBLIC_URL") || frontend_code=000
+          readiness_code=$(curl --silent --show-error --max-time 15 --proto '=https' \
+            --output "$RUNNER_TEMP/demo-readiness.json" --write-out '%{http_code}' "${PUBLIC_URL}api/v1/ready") || readiness_code=000
+          echo "frontend_code=$frontend_code" >> "$GITHUB_OUTPUT"
+          echo "readiness_code=$readiness_code" >> "$GITHUB_OUTPUT"
+
+          frontend_ok=false
+          readiness_ok=false
+          if [[ "$frontend_code" == 200 ]] && grep -Fq PropertySphere "$RUNNER_TEMP/demo-frontend.html"; then
+            frontend_ok=true
+          fi
+          if [[ "$readiness_code" == 200 ]] && jq -e '.data.status == "ready"' "$RUNNER_TEMP/demo-readiness.json" >/dev/null; then
+            readiness_ok=true
+          fi
+          [[ "$frontend_ok" == true && "$readiness_ok" == true ]]
+
+      - name: Record the verification result on the existing deployment
+        if: ${{ !cancelled() && steps.deployment.outcome == 'success' }}
+        shell: bash
+        env:
+          PUBLIC_URL: ${{ steps.deployment.outputs.url }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure
+          description='Public Quick Tunnel verification failed'
+          if [[ "$VERIFY_OUTCOME" == success ]]; then
+            state=success
+            description='Public frontend and backend readiness verified'
+          fi
+          gh api --method POST "$DEPLOYMENTS_API/$DEPLOYMENT_ID/statuses" \
+            -f state="$state" -f description="$description" -f environment=cloudflare-demo \
+            -f environment_url="$PUBLIC_URL" -f log_url="$RUN_URL" -F auto_inactive=false \
+            --jq '{state, environment_url, log_url}'
+
+      - name: Summarize the public verification
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PUBLIC_URL: ${{ steps.deployment.outputs.url }}
+          FRONTEND_CODE: ${{ steps.verify.outputs.frontend_code }}
+          READINESS_CODE: ${{ steps.verify.outputs.readiness_code }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          {
+            echo '## Cloudflare demo verification'
+            echo
+            if [[ -n "$PUBLIC_URL" ]]; then
+              printf -- '- Public application: [%s](%s)\n' "$PUBLIC_URL" "$PUBLIC_URL"
+            fi
+            printf -- '- Frontend HTTP response: %s\n' "${FRONTEND_CODE:-unavailable}"
+            printf -- '- Backend readiness HTTP response: %s\n' "${READINESS_CODE:-unavailable}"
+            printf -- '- Verification: %s\n' "${VERIFY_OUTCOME:-skipped}"
+            echo
+            echo 'This verifies an existing temporary self-hosted Cloudflare Quick Tunnel. The workflow neither provisions hosting nor rebuilds the application.'
+          } >> "$GITHUB_STEP_SUMMARY"
