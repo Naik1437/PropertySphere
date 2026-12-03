@@ -17,6 +17,7 @@
   "dependencies": {
     "@prisma/client": "6.19.0",
     "@tanstack/react-query": "5.90.5",
+    "@vercel/blob": "2.9.0",
     "bcryptjs": "3.0.2",
     "bullmq": "5.63.0",
     "cookie-parser": "1.4.7",
@@ -58,6 +59,9 @@
     "postman-runtime": "7.57.0",
     "uuid": "11.1.1",
     "qs": "6.16.1",
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "@vercel/cli-config": {
+      "zod": "4.6.7"
+    }
   }
 }

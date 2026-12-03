@@ -1,0 +1,48 @@
+name: PropertySphere Vercel production
+on:
+  workflow_run:
+    workflows: [PropertySphere checks]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: propertiesphere-vercel-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: vercel-production
+      url: ${{ steps.release.outputs.url }}
+    env:
+      VERCEL_PROJECT: propertiesphere
+      VERCEL_SCOPE: nileshchavan932263-4223
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Check the reviewed revision is still main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: npm install --global vercel@68.3.0
+      - run: node scripts/stage-vercel.mjs "$RUNNER_TEMP/propertiesphere"
+      - name: Migrate and deploy
+        id: release
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          test -n "$VERCEL_TOKEN"
+          vercel env run -e production -p "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE" -- node scripts/migrate-vercel.mjs
+          vercel deploy "$RUNNER_TEMP/propertiesphere" --prod --project "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE" --yes
+          node scripts/verify-vercel.mjs "https://propertiesphere.vercel.app"
+          echo "url=https://propertiesphere.vercel.app" >> "$GITHUB_OUTPUT"

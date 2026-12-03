@@ -12,6 +12,7 @@ import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import {rentDates,transitions,distanceKm} from './domain.mjs';
 import {putPrivateObject,getPrivateObject,removePrivateObject} from './storage.mjs';
+import {mountCloudJobs} from './cloud-jobs.mjs';
 
 const db = new PrismaClient();
 const secret = process.env.JWT_SECRET;
@@ -43,6 +44,7 @@ const uid=z.string().uuid();
 const text=z.string().trim().min(1).max(500);
 const pageSchema=z.coerce.number().int().min(1).max(1000).default(1);
 api.get('/health',(_,res)=>send(res,{status:'ok'}));
+mountCloudJobs(api, db);
 api.get('/ready',async(_,res)=>{await db.$queryRaw`SELECT 1`;send(res,{status:'ready'});});
 api.post('/login',rateLimit({windowMs:60000,limit:15}),async(req,res)=>{
  const input=z.object({email:z.email(),password:z.string().min(1).max(72)}).parse(req.body);
@@ -197,7 +199,7 @@ api.post('/leases/:id/deposit/settle',auth,async(req,res)=>{
  requireRole(req,'owner','administrator');const id=uid.parse(req.params.id),input=z.object({amount:z.number().int().min(0),note:text}).parse(req.body);
  send(res,await db.$transaction(async tx=>{const lease=await tx.lease.findUnique({where:{id},include:leaseJoin});if(!lease||!manage(req.user,lease.unit.property))throw fail(404,'Lease unavailable');const current=await tx.depositSettlement.aggregate({where:{leaseId:id},_sum:{amount:true}});const settled=current._sum.amount||0;if(settled+input.amount>lease.deposit)throw fail(400,'Settlement exceeds deposit balance');const row=await tx.depositSettlement.create({data:{leaseId:id,amount:input.amount,note:input.note,actorId:req.user.sub}});await audit(tx,req.user.sub,'deposit.settled',id);return {settled:settled+row.amount,balance:lease.deposit-settled-row.amount};}));
 });
-api.get('/invoices',async(req,res)=>{const scope=req.user.role==='administrator'?{}:req.user.role==='tenant'?{lease:{tenantId:req.user.sub}}:{lease:{unit:{property:{ownerId:req.user.sub}}}};send(res,await db.invoice.findMany({where:scope,take:100,orderBy:{due:'asc'}}));});
+api.get('/invoices',async(req,res)=>{const scope=req.user.role==='administrator'?{}:req.user.role==='tenant'?{lease:{tenantId:req.user.sub}}:req.user.role==='broker'?{lease:{unit:{property:{brokerId:req.user.sub}}}}:{lease:{unit:{property:{ownerId:req.user.sub}}}};send(res,await db.invoice.findMany({where:scope,take:100,orderBy:{due:'asc'}}));});
 api.post('/invoices/:id/simulate-pay',async(req,res)=>{if(process.env.ENABLE_SIMULATIONS!=='true')throw fail(404,'Route unavailable');requireRole(req,'tenant');const id=uid.parse(req.params.id),invoice=await db.invoice.findUnique({where:{id},include:{lease:true}});if(!invoice||invoice.lease.tenantId!==req.user.sub)throw fail(404,'Invoice unavailable');if(invoice.paid)return send(res,{id,paid:true,duplicate:true});const payload=paymentPayload.parse({id:randomUUID(),invoiceId:id,amount:invoice.amount,status:'PAID'}),signature=paymentSignature(payload,process.env.PAYMENT_SIMULATION_SECRET),result=await recordPaymentCallback(db,payload,signature,process.env.PAYMENT_SIMULATION_SECRET,fail);if(result.status!==200)throw fail(result.status,result.data.error);send(res,{id,paid:true,status:result.data.status});});
 api.get('/leases/:id/documents',async(req,res)=>{
  const id=uid.parse(req.params.id);
@@ -232,7 +234,7 @@ api.post('/maintenance',async(req,res)=>{
 });
 api.get('/maintenance',async(req,res)=>{
  const user=req.user;
- const scope=user.role==='administrator'?{}:user.role==='facility'?{assigneeId:user.sub}:{requesterId:user.sub};
+ const scope=user.role==='administrator'?{}:user.role==='facility'?{assigneeId:user.sub}:user.role==='owner'?{lease:{unit:{property:{ownerId:user.sub}}}}:user.role==='broker'?{lease:{unit:{property:{brokerId:user.sub}}}}:{requesterId:user.sub};
  send(res,await db.maintenance.findMany({where:scope,take:50,orderBy:{id:'asc'}}));
 });
 api.post('/maintenance/:id/transition',async(req,res)=>{

@@ -1,6 +1,7 @@
 import {mkdir,readFile,writeFile,unlink,stat,chmod} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID,createHash,createHmac} from 'node:crypto';
+import {del, get, put} from '@vercel/blob';
 
 const root=resolve(process.env.PRIVATE_STORAGE_DIR||'private-data');
 const sha256=value=>createHash('sha256').update(value).digest('hex');
@@ -22,8 +23,20 @@ let bucketReady;
 async function ensureBucket(){if(!bucketReady)bucketReady=(async()=>{for(let i=0;i<30;i++){try{const response=await s3Request('PUT');if(response.ok||response.status===409)return;throw new Error(`S3 bucket initialization failed: ${response.status}`);}catch(error){if(i===29)throw error;await new Promise(resolve=>setTimeout(resolve,500));}}})();await bucketReady;}
 export async function putPrivateObject(bytes,key=randomUUID()+'.blob'){
  if(!/^[0-9a-f-]{36}\.blob$/.test(key))throw new Error('Invalid private object key');
+ if(process.env.OBJECT_STORAGE_DRIVER==='blob'){
+  await put(key,Buffer.from(bytes),{access:'private',addRandomSuffix:false});
+  return key;
+ }
  if(process.env.OBJECT_STORAGE_DRIVER==='s3'){await ensureBucket();const response=await s3Request('PUT',key,Buffer.from(bytes));if(!response.ok)throw new Error(`Private object upload failed: ${response.status}`);return key;}
  await mkdir(root,{recursive:true,mode:0o700});const info=await stat(root);if(typeof process.getuid==='function'&&info.uid===process.getuid())await chmod(root,0o700);await writeFile(join(root,key),bytes,{flag:'wx',mode:0o600});return key;
 }
-export async function getPrivateObject(key){if(!/^[0-9a-f-]{36}\.blob$/.test(key))throw new Error('Invalid private object key');if(process.env.OBJECT_STORAGE_DRIVER==='s3'){await ensureBucket();const response=await s3Request('GET',key);if(!response.ok)throw new Error(`Private object unavailable: ${response.status}`);return Buffer.from(await response.arrayBuffer());}return readFile(join(root,key));}
-export async function removePrivateObject(key){if(!/^[0-9a-f-]{36}\.blob$/.test(key))throw new Error('Invalid private object key');if(process.env.OBJECT_STORAGE_DRIVER==='s3'){await ensureBucket();const response=await s3Request('DELETE',key);if(!response.ok&&response.status!==404)throw new Error(`Private object deletion failed: ${response.status}`);return;}await unlink(join(root,key));}
+export async function getPrivateObject(key){if(!/^[0-9a-f-]{36}\.blob$/.test(key))throw new Error('Invalid private object key');
+ if(process.env.OBJECT_STORAGE_DRIVER==='blob'){
+  const object=await get(key,{access:'private'});
+  if(!object?.stream)throw new Error('Private object unavailable');
+  return Buffer.from(await new Response(object.stream).arrayBuffer());
+ }
+ if(process.env.OBJECT_STORAGE_DRIVER==='s3'){await ensureBucket();const response=await s3Request('GET',key);if(!response.ok)throw new Error(`Private object unavailable: ${response.status}`);return Buffer.from(await response.arrayBuffer());}return readFile(join(root,key));}
+export async function removePrivateObject(key){if(!/^[0-9a-f-]{36}\.blob$/.test(key))throw new Error('Invalid private object key');
+ if(process.env.OBJECT_STORAGE_DRIVER==='blob'){await del(key);return;}
+ if(process.env.OBJECT_STORAGE_DRIVER==='s3'){await ensureBucket();const response=await s3Request('DELETE',key);if(!response.ok&&response.status!==404)throw new Error(`Private object deletion failed: ${response.status}`);return;}await unlink(join(root,key));}
