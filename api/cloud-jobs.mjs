@@ -38,10 +38,17 @@ export function mountCloudJobs(api, db) {
     } catch {
       return redisUnavailable('redis_connection_failed');
     }
-    if (!redis.ok) return redisUnavailable(`redis_http_${redis.status}`);
-    const { result, error } = await redis.json();
-    if (error) return redisUnavailable('redis_command_failed');
-    if (result !== 'OK') return res.json({ processed: 0 });
+    const { result, error } = await redis.json().catch(() => ({}));
+    if (!redis.ok || error) {
+      const detail = typeof error === 'string' ? error : '';
+      if (/WRONGPASS|invalid.*token|invalid.*password/i.test(detail)) return redisUnavailable('redis_token_rejected');
+      if (/NOPERM|permission|acl/i.test(detail)) return redisUnavailable('redis_acl_denied');
+      if (/ip.?allow|ip address|ip.?denied/i.test(detail)) return redisUnavailable('redis_network_denied');
+      if (/quota|limit|rate/i.test(detail)) return redisUnavailable('redis_quota_or_limit');
+      return redisUnavailable(`redis_http_${redis.status}`);
+    }
+    if (result === null) return res.json({ processed: 0 });
+    if (result !== 'OK') return redisUnavailable('redis_response_invalid');
 
     const candidates = await db.$queryRaw`
       SELECT i.id
