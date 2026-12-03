@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": { "root": ".", "framework": "nextjs" },
+    "backend": {
+      "root": ".",
+      "framework": "express",
+      "entrypoint": "vercel-server.mjs",
+      "installCommand": "npm ci && npm exec -- prisma generate",
+      "bindings": [{ "type": "service", "service": "analytics", "format": "url", "env": "ANALYTICS_ORIGIN" }]
+    },
+    "analytics": { "root": "analytics", "framework": "fastapi", "entrypoint": "main:app" }
+  },
+  "rewrites": [
+    { "source": "/api/v1/:path*", "destination": { "service": "backend" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
+  "crons": [{ "path": "/api/v1/internal/reminders", "schedule": "17 3 * * *" }]
+}

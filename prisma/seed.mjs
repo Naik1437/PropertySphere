@@ -1,12 +1,16 @@
 import {PrismaClient} from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import {createHmac} from 'node:crypto';
 const db=new PrismaClient();
 if(process.env.ENABLE_SIMULATIONS!=='true')throw new Error('Demo seed requires ENABLE_SIMULATIONS=true');
+const demoSecret=process.env.CLOUD_DEMO_SECRET;
+if(process.env.VERCEL && (!demoSecret || demoSecret.length<32))throw new Error('Configure CLOUD_DEMO_SECRET');
 try {
  const accounts={};
  for(const role of ['owner','broker','prospective','tenant','facility','administrator']){
   const email=role+'@propertysphere.test';
-  accounts[role]=await db.account.upsert({where:{email},update:{},create:{email,role,password:await bcrypt.hash('PropertySphereDemo1!',12)}});
+  const password=await bcrypt.hash(demoSecret?createHmac('sha256',demoSecret).update(role).digest('base64url'):'PropertySphereDemo1!',12);
+  accounts[role]=await db.account.upsert({where:{email},update:demoSecret?{password}:{},create:{email,role,password}});
  }
  const properties=[
   ['Elm Court','Indiranagar','A light-filled apartment with a balcony and a dedicated work nook.',12.9784,77.6408,38000],
